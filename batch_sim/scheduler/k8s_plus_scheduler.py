@@ -31,7 +31,7 @@ import simpy
 from batch_sim.core.engine import (
     NodeModel, JobQueue, OverloadHandler, run_job_process
 )
-from batch_sim.core.schemas import SchedulerConfig, TierProfile, QueuePolicy
+from batch_sim.core.schemas import SchedulerConfig, TierProfile, QueuePolicy, StorageModel
 from batch_sim.generator.job_spec import JobSpec, PhaseProfile
 from batch_sim.metrics.collector import (
     MetricsCollector, NodeState as NodeStateEnum, PhaseID, EventType, SimEvent
@@ -186,6 +186,7 @@ class K8SPlusScheduler:
 
     def __init__(self, cfg, registry, metrics, centroid_peak_rams,
                  centroid_tier_config: "dict[str, dict] | None" = None,
+                 centroid_storage_override: "dict[str, str | None] | None" = None,
                  rng=None):
         self.cfg = cfg
         self.registry = registry
@@ -221,6 +222,9 @@ class K8SPlusScheduler:
         self._job_compatible_tiers: dict[str, list[str]] = {}  # job_id → resolved tier set
         self._node_tier_name: dict[str, str] = {}  # node_id → tier name
         self._last_spawn_t: dict[str, float] = {}
+
+        # BSIM-130: per-centroid storage strategy overrides for hybrid mode
+        self._centroid_storage_override: dict[str, str | None] = centroid_storage_override or {}
 
     def _setup(self, env):
         self._env = env
@@ -745,14 +749,27 @@ class K8SPlusScheduler:
                     changed = True
                     break
 
+    def _strategy_for_job(self, job) -> bool:
+        """BSIM-130: True → dedicated volume, False → shared pool."""
+        storage = self.cfg.storage
+        if storage is None or storage.dedicated_storage_threshold_gb is None:
+            return storage is not None and storage.model == StorageModel.DEDICATED
+        override = self._centroid_storage_override.get(job.centroid_id)
+        if override == "dedicated":
+            return True
+        if override == "pool":
+            return False
+        return workspace_gb(job) >= storage.dedicated_storage_threshold_gb
+
     def _place_job(self, env, entry):
         job = entry.job
         p = job.profile
         soft = p.soft_limit_ram_gb
         vcpu = job.soft_cpu or p.workhorse_declared_vcpu
         ws = workspace_gb(job) if self.cfg.storage else 0.0
+        use_dedicated = self._strategy_for_job(job)
         job_tiers = self._job_compatible_tiers.get(job.job_id, [])
-        best = self._best_fit_node(soft, vcpu, ws, job.job_id, job_tiers)
+        best = self._best_fit_node(soft, vcpu, ws, job.job_id, job_tiers, use_dedicated)
         if best is None:
             return False
         self._reserved = {k: v for k, v in self._reserved.items() if v != job.job_id}
@@ -766,7 +783,7 @@ class K8SPlusScheduler:
             self._update_drain_state(env, best)
         pool = self._storage_pools.get(best.node_id)
         if pool is not None:
-            pool.job_start(env.now, job.job_id, workspace_gb(job), self.metrics)
+            pool.job_start(env.now, job.job_id, workspace_gb(job), self.metrics, use_dedicated)
         bp = self._burst_pools[best.node_id]
         dp = self._download_pools.get(best.node_id)
         env.process(run_job_process_plus(
@@ -777,7 +794,7 @@ class K8SPlusScheduler:
         ))
         return True
 
-    def _k8s_fits(self, node, soft_gb, vcpu, workspace_gb_needed=0.0):
+    def _k8s_fits(self, node, soft_gb, vcpu, workspace_gb_needed=0.0, use_dedicated=False):
         node_q = self._node_tier_name.get(node.node_id, "")
         cap = self._capacity_cache.get((node.instance.name, node_q))
         if cap is None or cap.effective_schedulable_gb <= 0:
@@ -786,11 +803,12 @@ class K8SPlusScheduler:
                 and node.allocated_vcpu + vcpu <= node.physical_vcpu):
             return False
         pool = self._storage_pools.get(node.node_id)
-        if pool is not None and not pool.has_room_for(workspace_gb_needed):
+        if pool is not None and not pool.has_room_for(workspace_gb_needed, use_dedicated):
             return False
         return True
 
-    def _best_fit_node(self, soft_gb, vcpu, workspace_gb_needed, job_id, job_tiers):
+    def _best_fit_node(self, soft_gb, vcpu, workspace_gb_needed, job_id, job_tiers,
+                       use_dedicated=False):
         candidates = [
             (node.allocated_ram_gb, node)
             for node in self._nodes.values()
@@ -798,7 +816,7 @@ class K8SPlusScheduler:
             and node.node_id not in self._draining
             and self._reserved.get(node.node_id, job_id) == job_id
             and self._node_compatible(node.node_id, job_tiers)
-            and self._k8s_fits(node, soft_gb, vcpu, workspace_gb_needed)
+            and self._k8s_fits(node, soft_gb, vcpu, workspace_gb_needed, use_dedicated)
         ]
         if not candidates:
             return None

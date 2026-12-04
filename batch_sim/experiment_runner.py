@@ -79,22 +79,26 @@ def run_one(
                 f"workspace_gb or bin_workspace_gb (BSIM-145); missing: {', '.join(undeclared)}"
             )
     metrics = MetricsCollector(); rng = random.Random(seed)
+    centroid_storage_override = event_list.metadata.get("centroid_storage_override", {})
     if (scheduler_type == SchedulerType.BATCH):
         from batch_sim.scheduler.batch_scheduler import BatchScheduler
-        scheduler = BatchScheduler(cfg=cfg, registry=registry, metrics=metrics, rng=rng)
+        scheduler = BatchScheduler(cfg=cfg, registry=registry, metrics=metrics, rng=rng,
+                                   centroid_storage_override=centroid_storage_override)
     elif (scheduler_type == SchedulerType.K8S):
         centroid_peak_rams = list({e.preprocess_peak_ram_gb for e in event_list.events})
         centroid_tier_config = _tier_config_from_metadata(event_list.metadata)
         scheduler = K8SScheduler(cfg=cfg, registry=registry, metrics=metrics,
                                  centroid_peak_rams=centroid_peak_rams,
-                                 centroid_tier_config=centroid_tier_config, rng=rng)
+                                 centroid_tier_config=centroid_tier_config,
+                                 centroid_storage_override=centroid_storage_override, rng=rng)
     elif (scheduler_type == SchedulerType.K8SPLUS):
         centroid_peak_rams = list({e.preprocess_peak_ram_gb for e in event_list.events})
         centroid_tier_config = _tier_config_from_metadata(event_list.metadata)
         from batch_sim.scheduler.k8s_plus_scheduler import K8SPlusScheduler
         scheduler = K8SPlusScheduler(cfg=cfg, registry=registry, metrics=metrics,
                                      centroid_peak_rams=centroid_peak_rams,
-                                     centroid_tier_config=centroid_tier_config, rng=rng)
+                                     centroid_tier_config=centroid_tier_config,
+                                     centroid_storage_override=centroid_storage_override, rng=rng)
     else:
         raise ValueError(f"Unknown scheduler type: {scheduler_type}")
     engine = SimulationEngine(scheduler=scheduler, metrics=metrics, cfg=cfg)

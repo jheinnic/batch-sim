@@ -12,7 +12,7 @@
 scheduler_type: batch
 sla_target_seconds: 300
 warmup_delay_seconds: 60
-idle_timeout_seconds: 300
+idle_timeout_seconds: 180
 
 # Demand-based scale-out: only provision when a job has waited at least
 # 90 s, polled every 30 s — avoids thrashing on transient micro-bursts.
@@ -34,7 +34,8 @@ allowed_instance_types:
   - c7i.16xlarge
 
 storage:
-  initial_volume_count: 2
-  volume_size_gb: 1024
+  dedicated_storage_threshold_gb: 64
+  initial_volume_count: 1
+  volume_size_gb: 640
   expansion_trigger_pct: 0.85
   ebs_price_per_gb_hour: 0.0001096

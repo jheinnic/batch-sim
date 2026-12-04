@@ -129,17 +129,19 @@ def compute_storage_metrics(
     # Approximated from the pool objects' final state; for full accuracy use events.
     stranded = 0.0
     released = 0.0
+    from batch_sim.scheduler.storage_pool import GenerationalStoragePool, HybridStoragePool
     for p in storage_pools:
-        from batch_sim.scheduler.storage_pool import GenerationalStoragePool
-        if isinstance(p, GenerationalStoragePool):
-            for gen in p._generations:
-                if gen.close_time >= 0:
-                    duration_h = (gen.close_time - gen.open_time) / 3600.0
-                    released += gen.capacity_gb * duration_h
-        else:
-            if p._close_time >= 0:
-                duration_h = (p._close_time - p.open_time) / 3600.0
-                stranded += (p.pool_capacity_gb - p.pool_committed_gb) * duration_h
+        sub_pools = [p._pool, p._dedicated] if isinstance(p, HybridStoragePool) else [p]
+        for sp in sub_pools:
+            if isinstance(sp, GenerationalStoragePool):
+                for gen in sp._generations:
+                    if gen.close_time >= 0:
+                        duration_h = (gen.close_time - gen.open_time) / 3600.0
+                        released += gen.capacity_gb * duration_h
+            else:
+                if sp._close_time >= 0:
+                    duration_h = (sp._close_time - sp.open_time) / 3600.0
+                    stranded += (sp.pool_capacity_gb - sp.pool_committed_gb) * duration_h
 
     return StorageMetrics(
         compute_cost_usd=round(compute_cost_usd, 6),

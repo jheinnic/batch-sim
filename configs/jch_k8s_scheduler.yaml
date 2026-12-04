@@ -14,7 +14,7 @@
 scheduler_type: k8s
 sla_target_seconds: 300
 warmup_delay_seconds: 60
-idle_timeout_seconds: 300
+idle_timeout_seconds: 180
 os_overhead_gb: 2.0
 
 # Demand-based scale-out: only provision when a job has waited at least
@@ -24,7 +24,7 @@ scale_out_poll_s: 30
 
 storage:
   initial_volume_count: 2
-  volume_size_gb: 1024
+  volume_size_gb: 512
   expansion_trigger_pct: 0.85
   ebs_price_per_gb_hour: 0.0001096
 

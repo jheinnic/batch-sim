@@ -1,7 +1,7 @@
 """BSIM-92/93: EBS thin-pool storage models for Batch (single pool) and K8S (generational)."""
 from __future__ import annotations
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from batch_sim.core.schemas import StorageModel
 
@@ -32,12 +32,18 @@ class NodeStoragePool:
     def max_physical_capacity_gb(self) -> float:
         return self.instance.max_ebs_volumes * self.config.volume_size_gb
 
-    def has_room_for(self, workspace_gb: float) -> bool:
-        """BSIM-127: would admitting a job with this workspace exceed the
+    def has_room_for(self, workspace_gb: float, use_dedicated: bool = False,
+                     effective_max_volumes: int | None = None) -> bool:
+        """BSIM-127: would admitting a pool job with this workspace exceed the
         node's storage-exhaustion ceiling? Mirrors the condition _maybe_expand
         uses internally so a job is never placed somewhere it would only
-        immediately trigger STORAGE_EXHAUSTED."""
-        max_committed = self.config.expansion_trigger_pct * self.max_physical_capacity_gb
+        immediately trigger STORAGE_EXHAUSTED.
+
+        use_dedicated is ignored (non-hybrid pools always use pool strategy).
+        effective_max_volumes is set by HybridStoragePool to reduce the ceiling
+        by the number of dedicated-volume slots currently in use."""
+        max_v = effective_max_volumes if effective_max_volumes is not None else self.instance.max_ebs_volumes
+        max_committed = self.config.expansion_trigger_pct * (max_v * self.config.volume_size_gb)
         return self.pool_committed_gb + workspace_gb <= max_committed
 
     def announce(self, t: float, metrics: "MetricsCollector") -> None:
@@ -51,10 +57,16 @@ class NodeStoragePool:
         metrics.storage_pool_opened(t, self.node_id, self.pool_capacity_gb)
 
     def job_start(self, t: float, job_id: str, workspace_gb: float,
-                  metrics: "MetricsCollector") -> None:
-        """Allocate thin LV for a starting job; expand pool if threshold crossed."""
+                  metrics: "MetricsCollector", use_dedicated: bool = False,
+                  effective_max_volumes: int | None = None) -> None:
+        """Allocate thin LV for a starting job; expand pool if threshold crossed.
+
+        use_dedicated is ignored (non-hybrid; always uses pool strategy).
+        effective_max_volumes is passed by HybridStoragePool to cap expansion
+        at max_ebs_volumes minus the dedicated slots currently in use, preventing
+        pool growth from stealing EBS slots reserved for co-running dedicated jobs."""
         self.pool_committed_gb += workspace_gb
-        self._maybe_expand(t, metrics)
+        self._maybe_expand(t, metrics, effective_max_volumes)
 
     def job_exit(self, t: float, job_id: str, workspace_gb: float,
                  metrics: "MetricsCollector") -> None:
@@ -68,10 +80,12 @@ class NodeStoragePool:
         """
         self.pool_committed_gb = max(0.0, self.pool_committed_gb - workspace_gb)
 
-    def _maybe_expand(self, t: float, metrics: "MetricsCollector") -> None:
+    def _maybe_expand(self, t: float, metrics: "MetricsCollector",
+                      effective_max_volumes: int | None = None) -> None:
+        max_v = effective_max_volumes if effective_max_volumes is not None else self.instance.max_ebs_volumes
         trigger = self.config.expansion_trigger_pct * self.pool_capacity_gb
         while self.pool_committed_gb > trigger:
-            if self.attached_volumes >= self.instance.max_ebs_volumes:
+            if self.attached_volumes >= max_v:
                 metrics.storage_exhausted(t, self.node_id,
                                           self.pool_committed_gb, self.pool_capacity_gb)
                 return
@@ -83,7 +97,7 @@ class NodeStoragePool:
                                           self.pool_committed_gb,
                                           self.config.expansion_trigger_pct)
 
-    def close(self, t: float) -> None:
+    def close(self, t: float, metrics: "MetricsCollector | None" = None) -> None:
         """Mark the pool closed (node terminated) to stop cost accrual."""
         if self._close_time < 0:
             self._close_time = t
@@ -151,22 +165,33 @@ class GenerationalStoragePool:
     def _open_generation_count(self) -> int:
         return sum(1 for g in self._generations if not g.is_closed)
 
-    def has_room_for(self, workspace_gb: float) -> bool:
+    def has_room_for(self, workspace_gb: float, use_dedicated: bool = False,
+                     effective_max_volumes: int | None = None) -> bool:
         """BSIM-127: room exists either within the current generation's trigger,
         or -- if admitting this job would require opening a new generation --
         if the node has not yet reached its total EBS attachment ceiling across
         all currently-open generations (each generation holds initial_volume_count
-        volumes for as long as it stays open)."""
+        volumes for as long as it stays open).
+
+        use_dedicated is ignored (non-hybrid; always uses pool strategy).
+        effective_max_volumes is set by HybridStoragePool to reduce the
+        generation ceiling by slots occupied by concurrent dedicated volumes."""
         gen = self._current_gen
         trigger = self.config.expansion_trigger_pct * gen.capacity_gb
         if gen.committed_gb + workspace_gb <= trigger:
             return True
-        max_open_generations = self.instance.max_ebs_volumes // self.config.initial_volume_count
+        max_v = effective_max_volumes if effective_max_volumes is not None else self.instance.max_ebs_volumes
+        max_open_generations = max_v // self.config.initial_volume_count
         return self._open_generation_count < max_open_generations
 
     def job_start(self, t: float, job_id: str, workspace_gb: float,
-                  metrics: "MetricsCollector") -> None:
-        """Assign job to current generation; open a new generation if threshold would be crossed."""
+                  metrics: "MetricsCollector", use_dedicated: bool = False,
+                  effective_max_volumes: int | None = None) -> None:
+        """Assign job to current generation; open a new generation if threshold would be crossed.
+
+        use_dedicated and effective_max_volumes are ignored: the generational pool
+        opens whole fixed-size generations, and the EBS ceiling for new generation
+        creation was already enforced by has_room_for() before this call."""
         gen = self._current_gen
         trigger = self.config.expansion_trigger_pct * gen.capacity_gb
         if gen.committed_gb + workspace_gb > trigger:
@@ -232,6 +257,11 @@ class GenerationalStoragePool:
         """Current total capacity across all open generations."""
         return sum(g.capacity_gb for g in self._generations if not g.is_closed)
 
+    @property
+    def pool_committed_gb(self) -> float:
+        """Current total committed GB across all open generations."""
+        return sum(g.committed_gb for g in self._generations if not g.is_closed)
+
 
 @dataclass
 class DedicatedVolumePool:
@@ -255,16 +285,23 @@ class DedicatedVolumePool:
     _closed_cost_usd: float = field(init=False, default=0.0)
     _close_time: float = field(init=False, default=-1.0)
 
-    def has_room_for(self, workspace_gb: float) -> bool:
-        return len(self._active) < self.instance.max_ebs_volumes
+    def has_room_for(self, workspace_gb: float, use_dedicated: bool = False,
+                     effective_max_volumes: int | None = None) -> bool:
+        """use_dedicated is ignored (non-hybrid; always dedicated strategy).
+        effective_max_volumes is set by HybridStoragePool to reduce the ceiling
+        by the number of pool-side volumes currently attached."""
+        max_v = effective_max_volumes if effective_max_volumes is not None else self.instance.max_ebs_volumes
+        return len(self._active) < max_v
 
     def announce(self, t: float, metrics: "MetricsCollector") -> None:
         """No-op: there is no shared initial capacity to announce -- each
         job's volume is its own, sized only once it actually starts."""
 
     def job_start(self, t: float, job_id: str, workspace_gb: float,
-                  metrics: "MetricsCollector") -> None:
+                  metrics: "MetricsCollector", use_dedicated: bool = False) -> None:
+        """use_dedicated is ignored (non-hybrid; always dedicated strategy)."""
         self._active[job_id] = (t, workspace_gb)
+        metrics.storage_dedicated_attached(t, self.node_id, job_id, workspace_gb)
 
     def job_exit(self, t: float, job_id: str, workspace_gb: float,
                  metrics: "MetricsCollector") -> None:
@@ -274,6 +311,7 @@ class DedicatedVolumePool:
         open_t, size_gb = entry
         duration_h = (t - open_t) / 3600.0
         self._closed_cost_usd += size_gb * duration_h * self.config.ebs_price_per_gb_hour
+        metrics.storage_dedicated_released(t, self.node_id, job_id, size_gb, t - open_t)
 
     def close(self, t: float, metrics: "MetricsCollector | None" = None) -> None:
         """Force-close any still-active job volumes when the node terminates,
@@ -284,6 +322,8 @@ class DedicatedVolumePool:
         for job_id, (open_t, size_gb) in list(self._active.items()):
             duration_h = (t - open_t) / 3600.0
             self._closed_cost_usd += size_gb * duration_h * self.config.ebs_price_per_gb_hour
+            if metrics is not None:
+                metrics.storage_dedicated_released(t, self.node_id, job_id, size_gb, t - open_t)
         self._active.clear()
 
     @property
@@ -301,11 +341,121 @@ class DedicatedVolumePool:
         return self.pool_capacity_gb
 
 
+@dataclass
+class HybridStoragePool:
+    """BSIM-130: threshold-based hybrid -- pool for jobs below the threshold,
+    dedicated volumes for jobs at/above. Both sub-pools share the node's
+    max_ebs_volumes budget: pool_slots + dedicated_slots <= ceiling.
+
+    Activated by make_storage_pool when config.dedicated_storage_threshold_gb
+    is set. The scheduler computes use_dedicated per job (from footprint vs
+    threshold, with optional per-centroid override) and passes it to
+    has_room_for / job_start. The pool dispatches accordingly and tracks each
+    job's strategy in _job_strategy so job_exit routes to the right sub-pool
+    without the caller needing to remember which side the job ran on.
+    """
+    node_id: str
+    config: "StoragePoolConfig"
+    instance: "InstanceTypeConfig"
+    open_time: float
+    pool_cls: type = field(repr=False)      # NodeStoragePool or GenerationalStoragePool
+
+    _pool: Any = field(init=False, repr=False)
+    _dedicated: "DedicatedVolumePool" = field(init=False, repr=False)
+    _job_strategy: dict = field(init=False, default_factory=dict)  # job_id → bool (True=dedicated)
+
+    def __post_init__(self) -> None:
+        self._pool = self.pool_cls(
+            node_id=self.node_id, config=self.config,
+            instance=self.instance, open_time=self.open_time,
+        )
+        self._dedicated = DedicatedVolumePool(
+            node_id=self.node_id, config=self.config,
+            instance=self.instance, open_time=self.open_time,
+        )
+
+    def _pool_slots_in_use(self) -> int:
+        """EBS volume slots currently consumed by the pool side."""
+        pool = self._pool
+        if isinstance(pool, NodeStoragePool):
+            return pool.attached_volumes
+        # GenerationalStoragePool: each open generation uses initial_volume_count slots
+        return pool._open_generation_count * self.config.initial_volume_count
+
+    def has_room_for(self, workspace_gb: float, use_dedicated: bool = False,
+                     effective_max_volumes: int | None = None) -> bool:
+        """Check whether a new job can be admitted.
+
+        Both sides share max_ebs_volumes. Each side's ceiling is adjusted by
+        the other side's current slot consumption so a large pool expansion
+        can crowd out dedicated jobs and vice versa.
+        """
+        pool_slots = self._pool_slots_in_use()
+        ded_slots = len(self._dedicated._active)
+        max_vol = self.instance.max_ebs_volumes
+
+        if use_dedicated:
+            eff_ded_max = max_vol - pool_slots
+            return self._dedicated.has_room_for(workspace_gb, effective_max_volumes=eff_ded_max)
+        else:
+            eff_pool_max = max_vol - ded_slots
+            return self._pool.has_room_for(workspace_gb, effective_max_volumes=eff_pool_max)
+
+    def announce(self, t: float, metrics: "MetricsCollector") -> None:
+        """Announce initial pool capacity; dedicated side has no pre-committed capacity."""
+        self._pool.announce(t, metrics)
+
+    def job_start(self, t: float, job_id: str, workspace_gb: float,
+                  metrics: "MetricsCollector", use_dedicated: bool = False) -> None:
+        self._job_strategy[job_id] = use_dedicated
+        if use_dedicated:
+            self._dedicated.job_start(t, job_id, workspace_gb, metrics)
+        else:
+            ded_slots = len(self._dedicated._active)
+            eff_pool_max = self.instance.max_ebs_volumes - ded_slots
+            self._pool.job_start(t, job_id, workspace_gb, metrics,
+                                 effective_max_volumes=eff_pool_max)
+
+    def job_exit(self, t: float, job_id: str, workspace_gb: float,
+                 metrics: "MetricsCollector") -> None:
+        use_dedicated = self._job_strategy.pop(job_id, False)
+        if use_dedicated:
+            self._dedicated.job_exit(t, job_id, workspace_gb, metrics)
+        else:
+            self._pool.job_exit(t, job_id, workspace_gb, metrics)
+
+    def close(self, t: float, metrics: "MetricsCollector | None" = None) -> None:
+        self._pool.close(t, metrics)
+        self._dedicated.close(t, metrics)
+
+    @property
+    def storage_cost_usd(self) -> float:
+        return self._pool.storage_cost_usd + self._dedicated.storage_cost_usd
+
+    @property
+    def pool_capacity_gb(self) -> float:
+        return self._pool.pool_capacity_gb + self._dedicated.pool_capacity_gb
+
+    @property
+    def pool_committed_gb(self) -> float:
+        return self._pool.pool_committed_gb + self._dedicated.pool_committed_gb
+
+
 def make_storage_pool(node_id: str, config: "StoragePoolConfig", instance: "InstanceTypeConfig",
                       open_time: float, default_cls: type):
-    """BSIM-128: construct the pool class this node should use. config.model
-    == DEDICATED always uses DedicatedVolumePool regardless of scheduler;
-    POOL (default) uses whichever class the calling scheduler normally
-    defaults to (NodeStoragePool for Batch, GenerationalStoragePool for K8S/K8S+)."""
+    """BSIM-128/130: construct the pool object this node should use.
+
+    When config.dedicated_storage_threshold_gb is set (BSIM-130 hybrid mode),
+    returns a HybridStoragePool that dispatches per-job based on
+    use_dedicated kwarg passed at job_start/has_room_for time.
+
+    Otherwise: config.model == DEDICATED always uses DedicatedVolumePool
+    regardless of scheduler; POOL (default) uses the calling scheduler's
+    standard class (NodeStoragePool for Batch, GenerationalStoragePool for
+    K8S/K8S+).
+    """
+    if config.dedicated_storage_threshold_gb is not None:
+        return HybridStoragePool(node_id=node_id, config=config, instance=instance,
+                                  open_time=open_time, pool_cls=default_cls)
     cls = DedicatedVolumePool if config.model == StorageModel.DEDICATED else default_cls
     return cls(node_id=node_id, config=config, instance=instance, open_time=open_time)

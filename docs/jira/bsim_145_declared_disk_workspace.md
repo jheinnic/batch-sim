@@ -13,7 +13,8 @@ storage cost on all three schedulers.
 
 Workspace is now declared per centroid (`workspace_gb`) or per bin
 (`bin_workspace_gb`), and is required whenever the paired scheduler config has a
-`storage` block.
+`storage` block. The BSIM-130 hybrid threshold compares the same declared value, so
+selection and sizing measure one quantity.
 
 **Acceptance Criteria:**
 - `workspace_gb()` returns the declared value and never derives it from RAM

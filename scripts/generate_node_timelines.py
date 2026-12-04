@@ -262,6 +262,24 @@ def run_and_extract(
                 e.event_type.value, e.sim_time,
                 e.data.get('gen_id', 0), e.data.get('capacity_gb', 0.0)))
 
+    # BSIM-130: per-job dedicated volume events
+    # dedicated_events[nid] = [(event_type_str, t, job_id, size_gb, lifetime_s|None)]
+    # lifetime_s populated for released events; None for attached events.
+    dedicated_events: dict[str, list] = {}
+    for e in log:
+        nid = e.data.get('node_id')
+        if not nid:
+            continue
+        if e.event_type == EventType.STORAGE_DEDICATED_ATTACHED:
+            dedicated_events.setdefault(nid, []).append((
+                e.event_type.value, e.sim_time,
+                e.data.get('job_id', ''), e.data.get('size_gb', 0.0), None))
+        elif e.event_type == EventType.STORAGE_DEDICATED_RELEASED:
+            dedicated_events.setdefault(nid, []).append((
+                e.event_type.value, e.sim_time,
+                e.data.get('job_id', ''), e.data.get('size_gb', 0.0),
+                e.data.get('lifetime_s', 0.0)))
+
     inst_map = {i.name: i for i in registry.all_types}
 
     # ── Per-job phase windows ──────────────────────────────────────────────
@@ -335,10 +353,16 @@ def run_and_extract(
                 for open_t, cap_gb in gen_open.values():
                     storage_cost += cap_gb * (term_t - open_t) / 3600.0 * price
             else:
-                expanded  = pool_expanded.get(nid, [])
-                final_cap = (expanded[-1][2] if expanded
-                             else cfg.storage.initial_volume_count * cfg.storage.volume_size_gb)
-                storage_cost = final_cap * (term_t - launch_t) / 3600.0 * price
+                ded_only = bool(dedicated_events.get(nid)) and not pool_expanded.get(nid)
+                if not ded_only:
+                    expanded  = pool_expanded.get(nid, [])
+                    final_cap = (expanded[-1][2] if expanded
+                                 else cfg.storage.initial_volume_count * cfg.storage.volume_size_gb)
+                    storage_cost = final_cap * (term_t - launch_t) / 3600.0 * price
+            # BSIM-130: add cost from dedicated volumes (released events carry lifetime_s)
+            for ev_type, _t, _job_id, size_gb, lifetime_s in dedicated_events.get(nid, []):
+                if ev_type == 'storage_dedicated_released' and lifetime_s is not None:
+                    storage_cost += size_gb * (lifetime_s / 3600.0) * price
 
         tier_name = node_tier.get(nid)
         tier_spike_max_gb = (tier_defs[tier_name].spike_max_gb
@@ -450,6 +474,7 @@ def run_and_extract(
             'pool_expanded':          pool_expanded.get(nid, []),     # BSIM-94
             'pool_exhausted':         pool_exhausted.get(nid, False), # BSIM-94
             'pool_gen_events':        pool_gen_events.get(nid, []),   # BSIM-94
+            'dedicated_events':       dedicated_events.get(nid, []),  # BSIM-130
         }
 
     metadata = {
@@ -805,7 +830,8 @@ def _render_overview_page(
     cpu_h   = 1.6
     fig_w   = 18
     has_storage_overview = any(
-        n.get('pool_opened') is not None or n.get('pool_expanded') or n.get('pool_gen_events')
+        n.get('pool_opened') is not None or n.get('pool_expanded')
+        or n.get('pool_gen_events') or n.get('dedicated_events')
         for _, n in gantt_nodes
     )
     storage_h = 1.2 if has_storage_overview else 0
@@ -965,13 +991,14 @@ def _render_overview_page(
         for _, nd in all_timelines.items():
             expanded_nd = nd.get('pool_expanded', [])
             gen_evts_nd = nd.get('pool_gen_events', [])
+            ded_evts_nd = nd.get('dedicated_events', [])
             if gen_evts_nd:
                 for ev_type, t, gen_id, cap_gb in gen_evts_nd:
                     if ev_type == 'storage_gen_opened':
                         all_stor_evts.append((t, +cap_gb))
                     elif ev_type == 'storage_gen_released':
                         all_stor_evts.append((t, -cap_gb))
-            else:
+            elif expanded_nd or nd.get('pool_opened') is not None:
                 # Initial capacity delta at launch_t: prefer the announced
                 # STORAGE_POOL_OPENED capacity; fall back to inferring it from
                 # the first expansion's old_gb for event logs predating that event.
@@ -987,6 +1014,12 @@ def _render_overview_page(
                         all_stor_evts.append((t_exp, +(new_gb - old_gb)))
                         cur = new_gb
                     all_stor_evts.append((term, -cur))
+            # BSIM-130: dedicated volume deltas always included (hybrid or pure dedicated)
+            for ev_type, t, _job_id, size_gb, _lifetime in ded_evts_nd:
+                if ev_type == 'storage_dedicated_attached':
+                    all_stor_evts.append((t, +size_gb))
+                elif ev_type == 'storage_dedicated_released':
+                    all_stor_evts.append((t, -size_gb))
         if all_stor_evts:
             all_stor_evts.sort(key=lambda x: x[0])
             ts_stor  = [t_min]
@@ -1156,61 +1189,94 @@ def _build_pool_capacity_steps(
     return ts, caps
 
 
+def _build_dedicated_capacity_steps(
+    node: dict, t_min: float, t_max: float,
+) -> tuple[list[float], list[float]]:
+    """Return (times, capacity_gb) step series for per-job dedicated volumes.
+
+    Steps up by size_gb on STORAGE_DEDICATED_ATTACHED,
+    steps down by size_gb on STORAGE_DEDICATED_RELEASED.
+    """
+    ded_events = node.get('dedicated_events', [])
+    if not ded_events:
+        return [], []
+    ts: list[float] = [t_min]
+    caps: list[float] = [0.0]
+    running = 0.0
+    for ev_type, t, _job_id, size_gb, _lifetime in sorted(ded_events, key=lambda x: x[1]):
+        delta = +size_gb if ev_type == 'storage_dedicated_attached' else -size_gb
+        ts.append(t); caps.append(running)
+        running = max(0.0, running + delta)
+        ts.append(t); caps.append(running)
+    ts.append(t_max); caps.append(running)
+    return ts, caps
+
+
 def _draw_storage_panel(
     ax, node: dict, t_min: float, t_scale: float, scheduler_type: str,
 ) -> None:
-    """Render pool capacity step function on ax."""
+    """Render pool and/or dedicated-volume capacity step functions on ax."""
     ts_raw, caps = _build_pool_capacity_steps(node, t_min, node['term_t'])
-    if not ts_raw:
+    ded_ts_raw, ded_caps = _build_dedicated_capacity_steps(node, t_min, node['term_t'])
+    if not ts_raw and not ded_ts_raw:
         ax.text(0.5, 0.5, 'no storage events', transform=ax.transAxes,
                 ha='center', va='center', fontsize=8, color='#888')
         ax.set_yticks([])
         return
 
-    ts_px = [(t - t_min) * t_scale for t in ts_raw]
     gen_events = node.get('pool_gen_events', [])
     is_gen = bool(gen_events)
+    has_pool = bool(ts_raw)
+    has_ded  = bool(ded_ts_raw)
 
-    if is_gen:
-        # Shade alternating generations
-        GEN_COLORS = ['#2e7d32', '#1565c0']
-        gen_spans: dict[int, list] = {}
-        for ev_type, t, gen_id, cap_gb in sorted(gen_events, key=lambda x: x[1]):
-            if ev_type == 'storage_gen_opened':
-                gen_spans[gen_id] = [t, None, cap_gb]
-            elif ev_type == 'storage_gen_released' and gen_id in gen_spans:
-                gen_spans[gen_id][1] = t
-        for gen_id, (t0, t1, cap_gb) in gen_spans.items():
-            if t1 is None:
-                t1 = node['term_t']
-            x0 = (t0 - t_min) * t_scale
-            x1 = (t1 - t_min) * t_scale
-            c  = GEN_COLORS[gen_id % len(GEN_COLORS)]
-            ax.axvspan(x0, x1, ymin=0, ymax=1, alpha=0.12, color=c)
-            ax.fill_between([x0, x1], [cap_gb, cap_gb], step='post',
-                            alpha=0.35, color=c, label=f'gen {gen_id}  ({cap_gb:.0f} GB)')
-            # Mark release with a vertical drop line
-            if gen_spans[gen_id][1] is not None:
-                rx = (gen_spans[gen_id][1] - t_min) * t_scale
-                ax.axvline(rx, color=c, linewidth=1.0, alpha=0.7, linestyle=':')
-    else:
-        ax.fill_between(ts_px, caps, step='post', alpha=0.40, color='#00796b',
-                        label=f'pool capacity  ({max(caps):.0f} GB peak)')
-        # Mark expansion events with vertical lines
-        for t, old_gb, new_gb in node.get('pool_expanded', []):
-            ex = (t - t_min) * t_scale
-            ax.axvline(ex, color='#00796b', linewidth=1.2, alpha=0.75)
-            ax.text(ex + 0.5, new_gb * 0.5, f'+{new_gb - old_gb:.0f}',
-                    fontsize=6, color='#00796b', va='center')
+    if has_pool:
+        ts_px = [(t - t_min) * t_scale for t in ts_raw]
+        if is_gen:
+            # Shade alternating generations
+            GEN_COLORS = ['#2e7d32', '#1565c0']
+            gen_spans: dict[int, list] = {}
+            for ev_type, t, gen_id, cap_gb in sorted(gen_events, key=lambda x: x[1]):
+                if ev_type == 'storage_gen_opened':
+                    gen_spans[gen_id] = [t, None, cap_gb]
+                elif ev_type == 'storage_gen_released' and gen_id in gen_spans:
+                    gen_spans[gen_id][1] = t
+            for gen_id, (t0, t1, cap_gb) in gen_spans.items():
+                if t1 is None:
+                    t1 = node['term_t']
+                x0 = (t0 - t_min) * t_scale
+                x1 = (t1 - t_min) * t_scale
+                c  = GEN_COLORS[gen_id % len(GEN_COLORS)]
+                ax.axvspan(x0, x1, ymin=0, ymax=1, alpha=0.12, color=c)
+                ax.fill_between([x0, x1], [cap_gb, cap_gb], step='post',
+                                alpha=0.35, color=c, label=f'gen {gen_id}  ({cap_gb:.0f} GB)')
+                if gen_spans[gen_id][1] is not None:
+                    rx = (gen_spans[gen_id][1] - t_min) * t_scale
+                    ax.axvline(rx, color=c, linewidth=1.0, alpha=0.7, linestyle=':')
+        else:
+            ax.fill_between(ts_px, caps, step='post', alpha=0.40, color='#00796b',
+                            label=f'pool capacity  ({max(caps):.0f} GB peak)')
+            for t, old_gb, new_gb in node.get('pool_expanded', []):
+                ex = (t - t_min) * t_scale
+                ax.axvline(ex, color='#00796b', linewidth=1.2, alpha=0.75)
+                ax.text(ex + 0.5, new_gb * 0.5, f'+{new_gb - old_gb:.0f}',
+                        fontsize=6, color='#00796b', va='center')
+        ax.step(ts_px, caps, where='post', color='#00695c', linewidth=1.3)
 
-    ax.step(ts_px, caps, where='post', color='#00695c', linewidth=1.3)
+    if has_ded:
+        ded_ts_px = [(t - t_min) * t_scale for t in ded_ts_raw]
+        peak_ded = max(ded_caps)
+        ax.fill_between(ded_ts_px, ded_caps, step='post', alpha=0.35, color='#e65100',
+                        label=f'dedicated volumes  ({peak_ded:.0f} GB peak)')
+        ax.step(ded_ts_px, ded_caps, where='post', color='#bf360c', linewidth=1.3)
+
     if node.get('pool_exhausted'):
         ax.set_title('STORAGE EXHAUSTED', color='red', fontsize=7)
-    ax.set_ylabel('pool GB', fontfamily=FONT, fontsize=8, color='#00695c')
+    ylabel = 'storage GB' if has_ded else 'pool GB'
+    ax.set_ylabel(ylabel, fontfamily=FONT, fontsize=8, color='#00695c')
     ax.tick_params(axis='y', labelsize=7, colors='#00695c')
     ax.set_facecolor('#f0f8f5')
     ax.grid(True, axis='x', alpha=0.15)
-    if not is_gen:
+    if not is_gen or has_ded:
         ax.legend(fontsize=6.5, loc='upper right', framealpha=0.9)
 
 
@@ -1252,7 +1318,8 @@ def chart_per_node(
     waste_h = 1.8 if has_waste else 0
     fig_w   = 15
     has_storage = (node.get('pool_opened') is not None
-                   or bool(node.get('pool_expanded')) or bool(node.get('pool_gen_events')))
+                   or bool(node.get('pool_expanded')) or bool(node.get('pool_gen_events'))
+                   or bool(node.get('dedicated_events')))
     storage_h   = 1.4 if has_storage else 0
 
     n_panels    = 2 + (1 if has_waste else 0) + (1 if has_storage else 0)

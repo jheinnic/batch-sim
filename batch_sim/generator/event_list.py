@@ -222,6 +222,12 @@ def build_event_list(config: SimulationConfig) -> EventList:
             c.id: {"min": c.burst_size_min, "max": c.burst_size_max}
             for c in config.centroids
         },
+        # BSIM-130: per-centroid storage strategy overrides (None = use threshold default).
+        "centroid_storage_override": {
+            c.id: c.storage_model_override
+            for c in config.centroids
+            if c.storage_model_override is not None
+        },
         # BSIM-105: centroid tier bindings for time-window override resolution at
         # scheduler time. The centroid-level default and per-bin assignment are
         # already resolved onto each job's compatible_tiers at generation; only the

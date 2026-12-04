@@ -29,6 +29,8 @@ class EventType(str, Enum):
     STORAGE_EXHAUSTED        = "storage_exhausted"      # BSIM-92: volume ceiling reached
     STORAGE_GEN_OPENED       = "storage_gen_opened"     # BSIM-93: new K8S pool generation
     STORAGE_GEN_RELEASED     = "storage_gen_released"   # BSIM-93: K8S generation fully freed
+    STORAGE_DEDICATED_ATTACHED  = "storage_dedicated_attached"   # BSIM-130: per-job volume attached
+    STORAGE_DEDICATED_RELEASED  = "storage_dedicated_released"   # BSIM-130: per-job volume detached
     ADMISSION_REJECTED       = "admission_rejected"     # BSIM-102/108: burst fits no compatible tier
     TIER_COMPATIBILITY_WARN  = "tier_compatibility_warn" # BSIM-108: declared tier cannot host job burst
 
@@ -150,4 +152,17 @@ class MetricsCollector:
         self.record(SimEvent(EventType.STORAGE_GEN_RELEASED, t, {
             "node_id": node_id, "gen_id": gen_id, "capacity_gb": capacity_gb,
             "lifetime_s": lifetime_s, "jobs_served": jobs_served,
+        }))
+
+    def storage_dedicated_attached(self, t: float, node_id: str,
+                                    job_id: str, size_gb: float) -> None:
+        self.record(SimEvent(EventType.STORAGE_DEDICATED_ATTACHED, t, {
+            "node_id": node_id, "job_id": job_id, "size_gb": size_gb,
+        }))
+
+    def storage_dedicated_released(self, t: float, node_id: str, job_id: str,
+                                    size_gb: float, lifetime_s: float) -> None:
+        self.record(SimEvent(EventType.STORAGE_DEDICATED_RELEASED, t, {
+            "node_id": node_id, "job_id": job_id, "size_gb": size_gb,
+            "lifetime_s": lifetime_s,
         }))
