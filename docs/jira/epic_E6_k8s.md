@@ -102,3 +102,9 @@ events are handled and scorecard is fully populated.
 - All jobs complete or recorded as terminal failures
 - capacity_report() non-null and contains headroom_pct per instance type used
 - Scorecard produced with non-null values for all defined metrics
+
+---
+
+## Related standalone stories
+
+- [BSIM-97 — K8S scheduler instance selection and overflow provisioning fix](bsim_97_k8s_instance_selection_overflow_fix.md)

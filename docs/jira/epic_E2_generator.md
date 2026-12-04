@@ -105,3 +105,9 @@ the reference centroid config producing 242 jobs over a 4-hour simulated window.
 - Output file passes load_event_list validation
 - Summary printed to stdout: total jobs, per-centroid counts
 - Reference config committed to `configs/`
+
+---
+
+## Related standalone stories
+
+- [BSIM-67 — Per-centroid Pareto multiplier clamp bounds](bsim_67_pareto_multiplier_clamp_bounds.md)
