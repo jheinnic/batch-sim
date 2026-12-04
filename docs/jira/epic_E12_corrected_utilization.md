@@ -8,7 +8,7 @@ agreed in design review.
 
 ## BSIM-61 — Canonical metric definitions and OS overhead treatment
 
-**Type:** Task | **Priority:** Highest | **Status:** To Do
+**Type:** Task | **Priority:** Highest | **Status:** Done
 
 **Description:**
 Establish authoritative definitions for all capacity and utilization metrics.
@@ -100,7 +100,7 @@ Decision table:
 
 ## BSIM-62 — Per-tick metric collector for utilization time series
 
-**Type:** Task | **Priority:** High | **Status:** To Do
+**Type:** Task | **Priority:** High | **Status:** Done
 **Depends on:** BSIM-61
 
 **Description:**
@@ -126,7 +126,7 @@ The sampler runs as a SimPy process started at simulation begin, waking every
 
 ## BSIM-63 — Updated utilization charts (three-form, correct definitions)
 
-**Type:** Task | **Priority:** High | **Status:** To Do
+**Type:** Task | **Priority:** High | **Status:** Done
 **Depends on:** BSIM-62
 
 **Description:**

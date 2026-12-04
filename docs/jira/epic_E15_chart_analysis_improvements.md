@@ -200,3 +200,9 @@ iteration started, without requiring any diff across events.
   values matching the expected stage effective_vcpu for the job in `time_scrap_decomp.ods`
 - Regression: no change to simulation output (scorecard cost, job counts) — this is
   a reporting-only fix; `slot.remaining_cpu_s` is read-only by the boost solver
+
+---
+
+## Related standalone stories
+
+- [BSIM-99 — Node timeline chart fixes](bsim_99_timeline_chart_fixes.md)

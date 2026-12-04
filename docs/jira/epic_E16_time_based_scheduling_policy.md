@@ -81,7 +81,7 @@ new policy's `spawn_instance_class`.
 
 ---
 
-## BSIM-91 — Policy: document 24 h cycling and add multi-interval window support
+## BSIM-124 — Policy: document 24 h cycling and add multi-interval window support
 
 **Type:** Task | **Priority:** Low | **Status:** To Do
 **Depends on:** BSIM-83, BSIM-84

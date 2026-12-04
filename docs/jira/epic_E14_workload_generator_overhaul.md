@@ -143,7 +143,7 @@ centroids:
 
 ---
 
-## BSIM-92 — Schema: discriminated union for Pareto vs bin sizing model
+## BSIM-140 — Schema: discriminated union for Pareto vs bin sizing model
 
 **Type:** Task | **Priority:** Low | **Status:** To Do
 **Depends on:** BSIM-75, BSIM-76
@@ -241,10 +241,10 @@ the base centroid field.
 
 ---
 
-## BSIM-93 — Schema + sampler: per-bin workhorse stage definitions
+## BSIM-141 — Schema + sampler: per-bin workhorse stage definitions
 
 **Type:** Task | **Priority:** Medium | **Status:** To Do
-**Depends on:** BSIM-92 (discriminated union)
+**Depends on:** BSIM-140 (discriminated union)
 
 **Background:**
 The original bin model design called for fully independent workhorse stage
@@ -411,7 +411,7 @@ Bin weight lookup uses the same window resolution as the rate lookup.
 
 ---
 
-## BSIM-94 — K8S scheduler: configurable memory reservation fraction below workhorse hard limit
+## BSIM-142 — K8S scheduler: configurable memory reservation fraction below workhorse hard limit
 
 **Type:** Story | **Priority:** Medium | **Status:** To Do
 
@@ -447,7 +447,7 @@ workhorse hard limit itself is unchanged in the job spec — only the scheduling
 is discounted.
 
 **Acceptance Criteria:**
-- `memory_reservation_fraction = 1.0` reproduces current (BSIM-94 baseline) behavior
+- `memory_reservation_fraction = 1.0` reproduces current (BSIM-142 baseline) behavior
 - Metrics include `crash_count` (node OOM events) alongside the usual cost/throughput
 - Simulation output clearly annotates what fraction was configured
 - At least one reference run at fraction = 0.7 with crash rate vs cost trade-off noted

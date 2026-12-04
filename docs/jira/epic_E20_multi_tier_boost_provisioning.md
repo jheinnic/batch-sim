@@ -489,3 +489,9 @@ than rebuilding from scratch; the differences are: source the headroom from tier
 - `SEMAPHORE_WAIT` metric still emitted for serialised bursts
 - Regression: a tier whose reservation comfortably exceeds combined bursts shows no
   serialisation where the old count-based semaphore would have forced a mutex
+
+---
+
+## Related standalone stories
+
+- [BSIM-125 — Count-based download-slot admission throttle for K8S+ (retired by BSIM-143)](bsim_125_download_slot_throttle.md)

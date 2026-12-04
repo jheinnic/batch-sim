@@ -87,3 +87,9 @@ metrics are populated correctly.
 - No unhandled exceptions
 - Scorecard produced with non-null values for all defined metrics
 - Cost total > 0; per-centroid stats populated
+
+---
+
+## Related standalone stories
+
+- [BSIM-98 — Batch scheduler overflow provisioning](bsim_98_batch_overflow_provisioning.md)
