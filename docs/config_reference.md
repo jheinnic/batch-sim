@@ -52,7 +52,9 @@ declare its disk workspace** (BSIM-145).
 
 | Setting | File | Meaning |
 |---------|------|---------|
-| `storage.model: pool \| dedicated` | scheduler | One strategy for all jobs |
+| `storage.model: pool \| dedicated` | scheduler | One strategy for all jobs. Ignored when a threshold is set |
+| `storage.dedicated_storage_threshold_gb` | scheduler | Hybrid mode (BSIM-130): jobs with workspace ≥ threshold get a dedicated volume, others share the pool |
+| `storage_model_override: pool \| dedicated` | centroid | Beats the threshold. Only consulted in hybrid mode |
 | `workspace_gb` / `bin_workspace_gb` | centroid | Peak disk need per job. Independent of RAM |
 
 Workspace constraints, checked per bin: it must be at least `max(download, upload)`

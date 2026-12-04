@@ -183,4 +183,5 @@ results show a gap those two don't cover.
 
 ## Stories in their own files
 
+- [BSIM-130 — Hybrid pool + dedicated coexistence, threshold-selected per-job](bsim_130_hybrid_storage_pool.md)
 - [BSIM-145 — Declared disk workspace, independent of preprocess RAM](bsim_145_declared_disk_workspace.md)

@@ -66,7 +66,7 @@ history.
 - [BSIM-98 — Batch scheduler overflow provisioning](bsim_98_batch_overflow_provisioning.md) (reconstructed; E5)
 - [BSIM-99 — Node timeline chart fixes](bsim_99_timeline_chart_fixes.md) (reconstructed; E15)
 - [BSIM-125 — Download-slot throttle for K8S+](bsim_125_download_slot_throttle.md) (reconstructed; E20; retired by BSIM-143)
-- BSIM-145: see [BSIM-E24](epic_E24_scheduler_managed_storage_volumes.md)
+- BSIM-130, BSIM-145: see [BSIM-E24](epic_E24_scheduler_managed_storage_volumes.md)
 - BSIM-131 – BSIM-135, BSIM-143: see [BSIM-E25](epic_E25_host_owned_node_behavior.md)
 - BSIM-136 – BSIM-138: see [BSIM-E26](epic_E26_provisioning_efficiency_memory_profile.md)
 - [BSIM-139 — Jira ledger reconciliation](bsim_139_jira_ledger_reconciliation.md)

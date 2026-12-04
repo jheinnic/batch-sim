@@ -261,6 +261,17 @@ class CentroidConfig(BaseModel):
         ),
     )
 
+    # BSIM-130: per-centroid storage strategy override (optional)
+    storage_model_override: Literal["pool", "dedicated"] | None = Field(
+        default=None,
+        description=(
+            "BSIM-130: when storage.dedicated_storage_threshold_gb is set (hybrid "
+            "mode), this overrides the threshold-derived default for all jobs from "
+            "this centroid. 'pool' forces pool strategy regardless of storage "
+            "footprint; 'dedicated' forces dedicated volumes. Absent = use threshold."
+        ),
+    )
+
     # BSIM-77: time-window overrides (optional)
     time_windows: list[TimeWindowOverride] | None = Field(
         default=None,
@@ -780,6 +791,9 @@ class StorageModel(str, Enum):
     is bounded directly by max_ebs_volumes -- no thin-pool or generation/
     overlap bookkeeping. Selectable for any scheduler, for head-to-head
     comparison against each scheduler's default model.
+
+    When dedicated_storage_threshold_gb is set on StoragePoolConfig, the model
+    field is superseded by per-job threshold dispatch (BSIM-130 hybrid mode).
     """
     POOL = "pool"
     DEDICATED = "dedicated"
@@ -791,7 +805,20 @@ class StoragePoolConfig(BaseModel):
         default=StorageModel.POOL,
         description=(
             "BSIM-128: 'pool' (default) uses each scheduler's standard pool "
-            "abstraction; 'dedicated' gives every job its own volume instead."
+            "abstraction; 'dedicated' gives every job its own volume instead. "
+            "Superseded by dedicated_storage_threshold_gb when that is set "
+            "(BSIM-130 hybrid mode)."
+        ),
+    )
+    dedicated_storage_threshold_gb: NonNegativeFloat | None = Field(
+        default=None,
+        description=(
+            "BSIM-130: when set, activates hybrid pool+dedicated coexistence. "
+            "Jobs whose declared workspace_gb (BSIM-145) is "
+            "< threshold use the shared pool; jobs at/above threshold get a "
+            "dedicated volume. Overrides the model field. A per-centroid "
+            "storage_model_override on CentroidConfig can further override the "
+            "threshold decision for individual centroids."
         ),
     )
     initial_volume_count: PositiveInt = Field(
