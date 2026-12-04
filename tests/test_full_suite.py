@@ -230,20 +230,21 @@ class TestBSIM91StorageSchema:
     def test_ebs_constant_value(self):
         assert abs(EBS_GP3_PRICE_PER_GB_HOUR - 0.0001096) < 1e-12
 
-    def test_workspace_gb_returns_preprocess_peak_ram(self):
+    def test_workspace_gb_returns_declared_value(self):
         p = build_phase_profile(download_gb=4.0, preprocess_a=1.0, preprocess_b=1.0,
             preprocess_duration_s=20.0, workhorse_cpu_stages=[60.0],
             workhorse_hard_vcpu=[4], io_wait_fraction=0.0, upload_gb=0.5,
             network_bandwidth_mbps=500.0)
         from batch_sim.generator.job_spec import JobSpec
-        job = JobSpec(job_id="j1", centroid_id="c1", profile=p)
-        assert workspace_gb(job) == p.preprocess_peak_ram_gb
+        job = JobSpec(job_id="j1", centroid_id="c1", profile=p, workspace_gb=300.0)
+        assert workspace_gb(job) == 300.0
 
-    def test_workspace_gb_16gb_centroid(self):
+    def test_workspace_gb_undeclared_raises(self):
         from batch_sim.generator.job_spec import PhaseProfile, JobSpec
         p = PhaseProfile(download_duration_s=0.0, preprocess_peak_ram_gb=16.0)
         job = JobSpec(job_id="j1", centroid_id="c1", profile=p)
-        assert workspace_gb(job) == 16.0
+        with pytest.raises(ValueError, match="c1"):
+            workspace_gb(job)
 
 
 class TestScorecardIO:

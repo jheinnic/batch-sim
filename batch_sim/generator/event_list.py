@@ -125,6 +125,7 @@ class JobArrivalEvent:
     workhorse_hard_limit_gb: float = 0.0  # bin_steady_state_hard_limit_gb → K8S memory request
     compatible_tiers: list[str] = field(default_factory=list)  # BSIM-104: resolved tier set at generation
     bin_idx: int | None = None    # BSIM-100: bin selected at generation; None for Pareto (non-bin) jobs
+    workspace_gb: float | None = None  # BSIM-145: declared disk workspace
 
     def to_job_spec(self) -> JobSpec:
         stages = [
@@ -153,7 +154,8 @@ class JobArrivalEvent:
         return JobSpec(job_id=self.job_id, centroid_id=self.centroid_id,
                        profile=profile,
                        soft_cpu=self.soft_cpu, hard_cpu=self.hard_cpu,
-                       compatible_tiers=list(self.compatible_tiers), bin_idx=self.bin_idx)
+                       compatible_tiers=list(self.compatible_tiers), bin_idx=self.bin_idx,
+                       workspace_gb=self.workspace_gb)
 
 
 def _event_from_job(arrival_time, job):
@@ -177,6 +179,7 @@ def _event_from_job(arrival_time, job):
         upload_duration_s=p.upload_duration_s, upload_ram_gb=p.upload_ram_gb,
         soft_cpu=job.soft_cpu, hard_cpu=job.hard_cpu,
         compatible_tiers=list(job.compatible_tiers), bin_idx=job.bin_idx,
+        workspace_gb=job.workspace_gb,
     )
 
 

@@ -44,3 +44,17 @@ Extends `K8SConfig` with `provisioner` (Karpenter-style workload-reactive scale-
 TTL-based lifecycle). When `tiers` is non-empty, scale-out routes through the joint
 tier provisioner instead of `provisioner.allowed_instance_types` — see BSIM-112's
 load-time warning for that combination.
+
+## Storage (`storage` block, any scheduler)
+
+Absent, storage is not modelled. Present, **every centroid in the paired workload must
+declare its disk workspace** (BSIM-145).
+
+| Setting | File | Meaning |
+|---------|------|---------|
+| `storage.model: pool \| dedicated` | scheduler | One strategy for all jobs |
+| `workspace_gb` / `bin_workspace_gb` | centroid | Peak disk need per job. Independent of RAM |
+
+Workspace constraints, checked per bin: it must be at least `max(download, upload)`
+(error), and a value below `download + upload` warns. On the Pareto path it scales with
+the job's download multiplier and never falls below the job's larger transfer.

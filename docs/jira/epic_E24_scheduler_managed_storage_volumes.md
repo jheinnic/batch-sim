@@ -178,3 +178,9 @@ node density, paired with a volume-capacity-aware scheduler extender (no
 off-the-shelf CSI driver supports this natively). Materially heavier than
 BSIM-127/128, with no demonstrated need yet. Revisit only if BSIM-127/128's
 results show a gap those two don't cover.
+
+---
+
+## Stories in their own files
+
+- [BSIM-145 — Declared disk workspace, independent of preprocess RAM](bsim_145_declared_disk_workspace.md)

@@ -750,7 +750,7 @@ class K8SPlusScheduler:
         p = job.profile
         soft = p.soft_limit_ram_gb
         vcpu = job.soft_cpu or p.workhorse_declared_vcpu
-        ws = workspace_gb(job)
+        ws = workspace_gb(job) if self.cfg.storage else 0.0
         job_tiers = self._job_compatible_tiers.get(job.job_id, [])
         best = self._best_fit_node(soft, vcpu, ws, job.job_id, job_tiers)
         if best is None:

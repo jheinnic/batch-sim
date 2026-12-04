@@ -12,7 +12,7 @@
 # Instance registry: configs/instance_registry.yaml
 
 horizon_seconds: 86400      # 8-hour simulation window
-random_seed: 8217
+random_seed: 9370917
 cool_off_seconds: 3600       # 30-min tail; in-flight jobs finish after horizon
 network_bandwidth_mbps: 10000
 
@@ -26,10 +26,10 @@ centroids:
     label: "Light Analytics"
     description: >
       Short analytics jobs declared in three memory sizes (8/16/32 GB).
-      Arrival rate halves overnight then ramps above baseline at 04:00.
+      Arrival rate halves overnight then ramps above baseline at 02:00.
       Size mix skews small overnight, shifts toward larger bins in the morning.
 
-    arrival_rate_per_hour: 24.0
+    arrival_rate_per_hour: 12.5
     io_wait_fraction: 0.20
 
     # Burst sizing: 1–3 same-type jobs per deploy event
@@ -49,6 +49,8 @@ centroids:
     centroid_bin_weights:           [5, 3, 2]   # normalises to CDF [0.50, 0.80, 1.00]
     bin_download_gb:                [16, 24, 32]
     bin_upload_gb:                  [16, 24, 32]
+    # PLACEHOLDER (BSIM-145): download + upload. Replace with real peak disk need.
+    bin_workspace_gb:               [32, 48, 64]
     bin_preprocess_duration_s:      [20, 30, 40]
     bin_preloader_hard_limit_gb:    [24, 32, 46]       # K8S RAM limit for preload phase
     bin_preloader_actual_gb:        [[14, 23], [20, 31], [28, 45]]  # uniform draw [lo, hi]
@@ -71,29 +73,33 @@ centroids:
     # E14 / BSIM-77: per-centroid time-window overrides.
     # Gaps outside these windows use the centroid baseline (4 bursts/hr, weights [5,3,2]).
     time_windows:
-      - start_time_s: 0          # 00:00 – 04:00: quiet overnight
-        end_time_s: 14400
-        burst_rate: 4.0          # 0.5x baseline
+      - start_time_s: 0          # 00:00 – 02:00: quiet overnight
+        end_time_s: 7200
+        burst_rate: 2.6          # 0.5x baseline
         centroid_bin_weights: [59, 20, 1]   # 70% small overnight
-      - start_time_s: 14400      # 04:00 – 08:00: morning ramp
-        end_time_s: 28800
-        burst_rate: 9.6          # 1.5x baseline
+      - start_time_s: 7200      # 02:00 – 07:00: morning ramp
+        end_time_s: 25200
+        burst_rate: 12.2          # 1.5x baseline
         centroid_bin_weights: [1, 2, 7]   # shift toward medium + large
-      - start_time_s: 28800          # 08:00 – 12:00: quiet overnight
-        end_time_s: 43200
-        burst_rate: 28.0          # 0.5x baseline
+      - start_time_s: 25200          # 07:00 – 11:00: quiet overnight
+        end_time_s: 39600
+        burst_rate: 56.0          # 0.5x baseline
         centroid_bin_weights: [7, 2, 1]   # 70% small overnight
-      - start_time_s: 43200      # 12:00 – 16:00: morning ramp
-        end_time_s: 57600
-        burst_rate: 16.0          # 1.5x baseline
+      - start_time_s: 39600      # 11:00 – 13:00: morning ramp
+        end_time_s: 46800
+        burst_rate: 18.8          # 1.5x baseline
         centroid_bin_weights: [3, 4, 1]   # shift toward medium + large
-      - start_time_s: 57600          # 16:00 – 20:00: quiet overnight
-        end_time_s: 82000
-        burst_rate: 24.0          # 0.5x baseline
+      - start_time_s: 46800      # 13:00 – 17:00: morning ramp
+        end_time_s: 61200
+        burst_rate: 52.8          # 1.5x baseline
+        centroid_bin_weights: [3, 4, 1]   # shift toward medium + large
+      - start_time_s: 61200          # 17:00 – 22:00: quiet overnight
+        end_time_s: 79200
+        burst_rate: 12.2          # 0.5x baseline
         centroid_bin_weights: [2, 3, 1]   # 70% small overnight
-      - start_time_s: 82000      # 20:00 – 24:00: morning ramp
+      - start_time_s: 79200      # 22:00 – 24:00: morning ramp
         end_time_s: 86400
-        burst_rate: 14.0          # 1.5x baseline
+        burst_rate: 2.6          # 1.5x baseline
         centroid_bin_weights: [1, 29, 70]   # shift toward medium + large
 
 
@@ -107,7 +113,7 @@ centroids:
       (64 GB and 128 GB preload limit).  Arrival rate is constant throughout
       the simulation; size mix is 60% medium / 40% large.
 
-    arrival_rate_per_hour: 1.5
+    arrival_rate_per_hour: 11.8
     io_wait_fraction: 0.20
 
     # Burst sizing: 2–5 jobs per deploy event
@@ -122,6 +128,8 @@ centroids:
     centroid_bin_weights:           [3, 2]     # normalises to CDF [0.60, 1.00]
     bin_download_gb:                [28, 42]
     bin_upload_gb:                  [6, 10]
+    # PLACEHOLDER (BSIM-145): download + upload. Replace with real peak disk need.
+    bin_workspace_gb:               [34, 52]
     bin_preprocess_duration_s:      [40, 60]
     bin_preloader_hard_limit_gb:    [32, 46]
     bin_preloader_actual_gb:        [[20, 31], [30, 46]]
@@ -141,39 +149,43 @@ centroids:
     # E14 / BSIM-77: per-centroid time-window overrides.
     # Gaps outside these windows use the centroid baseline (4 bursts/hr, weights [5,3,2]).
     time_windows:
-      - start_time_s: 0          # 00:00 – 04:00: quiet overnight
-        end_time_s: 14400
-        burst_rate: 1.2          # 0.5x baseline
+      - start_time_s: 0          # 00:00 – 02:00: quiet overnight
+        end_time_s: 7200
+        burst_rate: 2.4          # 0.5x baseline
         centroid_bin_weights: [4, 1]   # 70% small overnight
-      - start_time_s: 14400      # 04:00 – 08:00: morning ramp
-        end_time_s: 28800
-        burst_rate: 7.2          # 1.5x baseline
+      - start_time_s: 7200      # 02:00 – 07:00: morning ramp
+        end_time_s: 25200
+        burst_rate: 6.8          # 1.5x baseline
         centroid_bin_weights: [2, 1]   # shift toward medium + large
-      - start_time_s: 28800          # 08:00 – 12:00: quiet overnight
-        end_time_s: 43200
-        burst_rate: 42.0          # 0.5x baseline
+      - start_time_s: 25200          # 07:00 – 11:00: quiet overnight
+        end_time_s: 39600
+        burst_rate: 36.8          # 0.5x baseline
         centroid_bin_weights: [1, 1]   # 70% small overnight
-      - start_time_s: 43200      # 12:00 – 16:00: morning ramp
-        end_time_s: 57600
-        burst_rate: 20.0          # 1.5x baseline
+      - start_time_s: 39600      # 11:00 – 13:00: morning ramp
+        end_time_s: 46800
+        burst_rate: 28.0          # 1.5x baseline
         centroid_bin_weights: [1, 4]   # shift toward medium + large
-      - start_time_s: 57600          # 16:00 – 20:00: quiet overnight
-        end_time_s: 82000
-        burst_rate: 36.0          # 0.5x baseline
+      - start_time_s: 46800      # 13:00 – 17:00: morning ramp
+        end_time_s: 61200
+        burst_rate: 42.0          # 1.5x baseline
+        centroid_bin_weights: [1, 4]   # shift toward medium + large
+      - start_time_s: 61200          # 17:00 – 22:00: quiet overnight
+        end_time_s: 79200
+        burst_rate: 12.2          # 0.5x baseline
         centroid_bin_weights: [1, 1]   # 70% small overnight
-      - start_time_s: 82000      # 20:00 – 24:00: morning ramp
+      - start_time_s: 79200      # 22:00 – 24:00: morning ramp
         end_time_s: 86400
-        burst_rate: 8.2        # 1.5x baseline
+        burst_rate: 2.4        # 1.5x baseline
         centroid_bin_weights: [3, 2]   # 70% small overnight
   # ── wham: Hit-n-burn jobs, 2 size bins ─────────────────────────────────────
   - id: wham
     label: "Hit n Burn"
     description: >
       Short analytics jobs declared in three memory sizes (8/16/32 GB).
-      Arrival rate halves overnight then ramps above baseline at 04:00.
+      Arrival rate halves overnight then ramps above baseline at 02:00.
       Size mix skews small overnight, shifts toward larger bins in the morning.
 
-    arrival_rate_per_hour: 24.0
+    arrival_rate_per_hour: 12.0
     io_wait_fraction: 0.20
 
     # Burst sizing: 1–3 same-type jobs per deploy event
@@ -190,6 +202,8 @@ centroids:
     centroid_bin_weights:           [5, 3]   # normalises to CDF [0.50, 0.80, 1.00]
     bin_download_gb:                [64, 64]
     bin_upload_gb:                  [32, 48]
+    # PLACEHOLDER (BSIM-145): download + upload. Replace with real peak disk need.
+    bin_workspace_gb:               [96, 112]
     bin_preprocess_duration_s:      [20, 30]
     bin_preloader_hard_limit_gb:    [92, 92]       # K8S RAM limit for preload phase
     bin_preloader_actual_gb:        [[36, 72], [44, 88]]  # uniform draw [lo, hi]
@@ -209,39 +223,43 @@ centroids:
     # E14 / BSIM-77: per-centroid time-window overrides.
     # Gaps outside these windows use the centroid baseline (4 bursts/hr, weights [5,3,2]).
     time_windows:
-      - start_time_s: 0          # 00:00 – 04:00: quiet overnight
-        end_time_s: 14400
-        burst_rate: 6.4          # 0.5x baseline
+      - start_time_s: 0          # 00:00 – 02:00: quiet overnight
+        end_time_s: 7200
+        burst_rate: 0.8          # 0.5x baseline
         centroid_bin_weights: [3, 2]   # 70% small overnight
-      - start_time_s: 14400      # 04:00 – 08:00: morning ramp
-        end_time_s: 28800
-        burst_rate: 20.0          # 1.5x baseline
+      - start_time_s: 7200      # 02:00 – 07:00: morning ramp
+        end_time_s: 25200
+        burst_rate: 18.4          # 1.5x baseline
         centroid_bin_weights: [3, 2]   # shift toward medium + large
-      - start_time_s: 28800          # 08:00 – 12:00: quiet overnight
-        end_time_s: 43200
-        burst_rate: 46.0          # 0.5x baseline
+      - start_time_s: 25200          # 07:00 – 11:00: quiet overnight
+        end_time_s: 39600
+        burst_rate: 54.0          # 2.5x baseline
         centroid_bin_weights: [7, 2]   # 70% small overnight
-      - start_time_s: 43200      # 12:00 – 16:00: morning ramp
-        end_time_s: 57600
-        burst_rate: 25.0          # 1.5x baseline
+      - start_time_s: 39600      # 11:00 – 13:00: morning ramp
+        end_time_s: 46800
+        burst_rate: 38.0          # 1.5x baseline
         centroid_bin_weights: [3, 4]   # shift toward medium + large
-      - start_time_s: 57600          # 16:00 – 20:00: quiet overnight
-        end_time_s: 82000
-        burst_rate: 20.0          # 0.5x baseline
+      - start_time_s: 46800      # 13:00 – 17:00: morning ramp
+        end_time_s: 61200
+        burst_rate: 48.8          # 1.5x baseline
+        centroid_bin_weights: [3, 4]   # shift toward medium + large
+      - start_time_s: 61200          # 17:00 – 22:00: quiet overnight
+        end_time_s: 79200
+        burst_rate: 22.8          # 2.0x baseline
         centroid_bin_weights: [2, 5]   # 70% small overnight
-      - start_time_s: 82000      # 20:00 – 24:00: morning ramp
+      - start_time_s: 79200      # 22:00 – 24:00: morning ramp
         end_time_s: 86400
-        burst_rate: 2.2          # 1.5x baseline
+        burst_rate: 1.2          # 1.5x baseline
         centroid_bin_weights: [1, 1]   # shift toward medium + large
   # ── data: DataHeavy jobs, 5 size bins ──────────────────────────────────────
   - id: data
     label: "DataHeavy"
     description: >
       Short analytics jobs declared in three memory sizes (8/16/32 GB).
-      Arrival rate halves overnight then ramps above baseline at 04:00.
+      Arrival rate halves overnight then ramps above baseline at 02:00.
       Size mix skews small overnight, shifts toward larger bins in the morning.
 
-    arrival_rate_per_hour: 40.0
+    arrival_rate_per_hour: 14.0
     io_wait_fraction: 0.20
 
     # Burst sizing: 1–3 same-type jobs per deploy event
@@ -258,6 +276,8 @@ centroids:
     centroid_bin_weights:           [2, 3, 5, 3, 1]   # normalises to CDF [0.50, 0.80, 1.00]
     bin_download_gb:                [8, 8, 64, 512, 512]
     bin_upload_gb:                  [8, 512, 64, 8, 512]
+    # PLACEHOLDER (BSIM-145): download + upload. Replace with real peak disk need.
+    bin_workspace_gb:               [16, 520, 128, 520, 1024]
     bin_preprocess_duration_s:      [10, 10, 20, 40, 40]
     bin_preloader_hard_limit_gb:    [12, 24, 32, 32, 62]       # K8S RAM limit for preload phase
     bin_preloader_actual_gb:        [[6, 12], [14, 24], [22, 30], [24, 32], [48, 60]]  # uniform draw [lo, hi]
@@ -280,27 +300,31 @@ centroids:
     workhorse_io_wait_per_stage:  [0.08, 0.08]
 
     time_windows:
-      - start_time_s: 0          # 00:00 – 04:00: quiet overnight
-        end_time_s: 14400
-        burst_rate: 2.0          # 0.5x baseline
+      - start_time_s: 0          # 00:00 – 02:00: quiet overnight
+        end_time_s: 7200
+        burst_rate: 3.4          # 0.5x baseline
         centroid_bin_weights: [2, 1, 4, 1, 1]   # 70% small overnight
-      - start_time_s: 14400      # 04:00 – 08:00: morning ramp
-        end_time_s: 28800
-        burst_rate: 6.4          # 1.5x baseline
+      - start_time_s: 7200      # 02:00 – 07:00: morning ramp
+        end_time_s: 25200
+        burst_rate: 7.8          # 1.5x baseline
         centroid_bin_weights: [2, 1, 4, 2, 1]   # shift toward medium + large
-      - start_time_s: 28800          # 08:00 – 12:00: quiet overnight
-        end_time_s: 43200
-        burst_rate: 18.0          # 0.5x baseline
+      - start_time_s: 25200          # 07:00 – 11:00: quiet overnight
+        end_time_s: 39600
+        burst_rate: 36.0          # 0.5x baseline
         centroid_bin_weights: [4, 1, 5, 1, 3]   # 70% small overnight
-      - start_time_s: 43200      # 12:00 – 16:00: morning ramp
-        end_time_s: 57600
-        burst_rate: 24.0          # 1.5x baseline
+      - start_time_s: 39600      # 11:00 – 13:00: morning ramp
+        end_time_s: 46800
+        burst_rate: 18.0          # 1.5x baseline
         centroid_bin_weights: [2, 1, 3, 1, 5]   # shift toward medium + large
-      - start_time_s: 57600          # 16:00 – 20:00: quiet overnight
-        end_time_s: 82000
-        burst_rate: 32.0          # 0.5x baseline
+      - start_time_s: 46800      # 13:00 – 17:00: morning ramp
+        end_time_s: 61200
+        burst_rate: 36.0          # 1.5x baseline
+        centroid_bin_weights: [2, 1, 3, 1, 5]   # shift toward medium + large
+      - start_time_s: 61200          # 17:00 – 22:00: quiet overnight
+        end_time_s: 79200
+        burst_rate: 8.0          # 0.5x baseline
         centroid_bin_weights: [1, 1, 2, 1, 4]   # 70% small overnight
-      - start_time_s: 82000      # 20:00 – 24:00: morning ramp
+      - start_time_s: 79200      # 22:00 – 24:00: morning ramp
         end_time_s: 86400
-        burst_rate: 9.6          # 1.5x baseline
+        burst_rate: 3.4          # 1.5x baseline
         centroid_bin_weights: [1, 1, 2, 1, 2]   # shift toward medium + large

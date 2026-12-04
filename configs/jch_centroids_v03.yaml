@@ -1,0 +1,332 @@
+# configs/jch_centroids_v01.yaml
+# Four-centroid jch reference workload (BSIM-74/75/77 discrete size-bin
+# model with per-centroid time-window arrival overrides): light, heavy,
+# wham, data.
+#
+# Pair with configs/jch_k8splus_scheduler.yaml, jch_k8s_scheduler.yaml, or
+# jch_batch_scheduler.yaml. Routing for the K8S/K8S+ pairings is tier-based
+# (compatible_tiers below names tiers declared in the scheduler config's
+# `tiers:` registry, BSIM-104) — Batch ignores compatible_tiers entirely
+# (see docs/config_reference.md).
+#
+# Instance registry: configs/instance_registry.yaml
+
+horizon_seconds: 86400      # 8-hour simulation window
+random_seed: 9370917
+cool_off_seconds: 3600       # 30-min tail; in-flight jobs finish after horizon
+network_bandwidth_mbps: 10000
+
+centroids:
+
+  # ── light: Small analytics jobs, 3 size bins ──────────────────────────────
+  # bin_preloader_hard_limit_gb: [24, 32, 46] GB; compatible_tiers (below)
+  # names which scheduler-config tiers may host each bin's burst.
+  # Arrival rate and size mix shift at the 4-hour mark (time_windows).
+  - id: light
+    label: "Light Analytics"
+    description: >
+      Short analytics jobs declared in three memory sizes (8/16/32 GB).
+      Arrival rate halves overnight then ramps above baseline at 02:00.
+      Size mix skews small overnight, shifts toward larger bins in the morning.
+
+    arrival_rate_per_hour: 12.5
+    io_wait_fraction: 0.20
+
+    # Burst sizing: 3 to 18 same-type jobs per deploy event
+    burst_size_min: 3
+    burst_size_max: 18
+
+    # E14 / BSIM-74: reduced-variance inter-arrival spacing.
+    # Use "approximate" for predictable test runs; "poisson" (default) for
+    # realistic burst clustering.
+    arrival_spacing: poisson
+
+    # E14 / BSIM-75: discrete size-bin model.
+    # centroid_bin_weights present → sampler uses bin path, not Pareto path.
+    # download_gb/upload_gb/preprocess_duration_seconds/preprocess_memory_exponent_{a,b}/
+    # pareto_alpha are omitted: every bin array below fully covers what they'd
+    # otherwise feed, so CentroidConfig's validator does not require them.
+    centroid_bin_weights:           [5, 3, 2]   # normalises to CDF [0.50, 0.80, 1.00]
+    bin_download_gb:                [16, 24, 32]
+    bin_upload_gb:                  [16, 24, 32]
+    # PLACEHOLDER (BSIM-145): download + upload. Replace with real peak disk need.
+    bin_workspace_gb:               [32, 48, 64]
+    bin_preprocess_duration_s:      [30, 45, 60]
+    bin_preloader_hard_limit_gb:    [12, 26, 30]       # K8S RAM limit for preload phase
+    bin_preloader_actual_gb:        [[8, 11.4], [14, 25.2], [20, 28.8]]  # uniform draw [lo, hi]
+    bin_steady_state_hard_limit_gb: [2, 4, 6]        # K8S RAM limit for workhorse phase
+    bin_steady_state_actual_gb:     [[0.3, 1.9], [1.6, 3.8], [2.8, 5.9]]
+    bin_workhorse_scale:            [0.8, 1.0, 1.25]  # small=half duration; large=2x nominal
+    compatible_tiers:
+    - "1r14;2r14;2m14;2r30;4r30;4m30;8r30;8m30;8c30;4r62;8r62;8m62;16r62;16m62;16c62;4r92;8r92;8m92;16r92;16m92;16c92;8r126;16r126;16m126;8r162;16r162;16m162"
+    - "2r30;4r30;4m30;4r62;8r62;8m62;16r62;16m62;16c62;4r92;8r92;8m92;16r92;16m92;16c92;8r126;16r126;16m126;8r162;16r162;16m162"
+    - "2r30;4r30;4m30;4r62;8r62;8m62;16r62;16m62;16c62;4r92;8r92;8m92;16r92;16m92;16c92;8r126;16r126;16m126;8r162;16r162;16m162"
+
+    # CPU: 2 parallel stages with distinct I/O profiles.
+    # E17 / BSIM-87: effective_vcpu is computed dynamically each stage by the
+    # cpu_boost solver and drives the stage timer — no extra config needed.
+    workhorse_cpu_stages:         [200, 40, 200, 40]
+    workhorse_soft_vcpu:          [2, 2]   # K8S CPU request (scheduler packs by this)
+    workhorse_hard_vcpu:          [8, 8]  # burst ceiling = physical thread count per stage
+    workhorse_io_wait_per_stage:  [0.12, 0.08]
+
+    # E14 / BSIM-77: per-centroid time-window overrides.
+    # Gaps outside these windows use the centroid baseline (4 bursts/hr, weights [5,3,2]).
+    time_windows:
+      - start_time_s: 0          # 00:00 – 02:00: quiet overnight
+        end_time_s: 7200
+        burst_rate: 2.6          # 0.5x baseline
+        centroid_bin_weights: [59, 23, 14]   # 70% small overnight
+      - start_time_s: 7200      # 02:00 – 07:00: morning ramp
+        end_time_s: 25200
+        burst_rate: 12.2          # 1.5x baseline
+        centroid_bin_weights: [1, 2, 7]   # shift toward medium + large
+      - start_time_s: 25200          # 07:00 – 11:00: quiet overnight
+        end_time_s: 39600
+        burst_rate: 56.0          # 0.5x baseline
+        centroid_bin_weights: [7, 2, 1]   # 70% small overnight
+      - start_time_s: 39600      # 11:00 – 13:00: morning ramp
+        end_time_s: 46800
+        burst_rate: 18.8          # 1.5x baseline
+        centroid_bin_weights: [3, 4, 1]   # shift toward medium + large
+      - start_time_s: 46800      # 13:00 – 17:00: morning ramp
+        end_time_s: 61200
+        burst_rate: 52.8          # 1.5x baseline
+        centroid_bin_weights: [3, 4, 1]   # shift toward medium + large
+      - start_time_s: 61200          # 17:00 – 22:00: quiet overnight
+        end_time_s: 79200
+        burst_rate: 12.2          # 0.5x baseline
+        centroid_bin_weights: [2, 3, 1]   # 70% small overnight
+      - start_time_s: 79200      # 22:00 – 24:00: morning ramp
+        end_time_s: 86400
+        burst_rate: 2.6          # 1.5x baseline
+        centroid_bin_weights: [34, 70, 19]   # shift toward medium + large
+
+
+  # ── heavy: Memory-intensive transform jobs, 2 size bins ───────────────────
+  # bin_preloader_hard_limit_gb: [32, 46] GB; compatible_tiers (below)
+  # names which scheduler-config tiers may host each bin's burst.
+  - id: heavy
+    label: "Heavy Transform"
+    description: >
+      Long-running memory-intensive transform jobs in two declared tiers
+      (64 GB and 128 GB preload limit).  Arrival rate is constant throughout
+      the simulation; size mix is 60% medium / 40% large.
+
+    arrival_rate_per_hour: 11.8
+    io_wait_fraction: 0.20
+
+    # Burst sizing: 2 to 9 same-type jobs per deploy event
+    burst_size_min: 2
+    burst_size_max: 9
+
+    # E14 / BSIM-74: exact memoryless Poisson (default; shown explicitly for clarity)
+    arrival_spacing: poisson
+
+    # E14 / BSIM-75: discrete size-bin model. Pareto-path fallback fields
+    # omitted -- every bin array below fully covers what they'd otherwise feed.
+    centroid_bin_weights:           [2, 3, 2]     # normalises to CDF [0.60, 1.00]
+    bin_download_gb:                [14, 28, 56]
+    bin_upload_gb:                  [14, 28, 56]
+    # PLACEHOLDER (BSIM-145): download + upload. Replace with real peak disk need.
+    bin_workspace_gb:               [28, 56, 112]
+    bin_preprocess_duration_s:      [40, 80, 160]
+    bin_preloader_hard_limit_gb:    [30, 46, 62]
+    bin_preloader_actual_gb:        [[14, 28.8], [28, 43.8], [38, 60.8]]
+    bin_steady_state_hard_limit_gb: [8, 10, 12]
+    bin_steady_state_actual_gb:     [[4, 8], [5, 10], [6, 12]]
+    bin_workhorse_scale:            [1.0, 1.2, 1.4]
+    compatible_tiers:
+    - "4r62;8r62;8m62;16r62;16m62;16c62;4r92;8r92;8m92;16r92;16m92;16c92;8r126;16r126;16m126;8r162;16r162;16m162"
+    - "4r92;8r92;8m92;16r92;16m92;16c92;8r126;16r126;16m126;8r162;16r162;16m162"
+    - "8r92;16r92;16m92;8r126;16r126;16m126;8r162;16r162;16m162"
+
+    # CPU: 2 parallel stages, mostly compute-bound (low io_wait)
+    workhorse_cpu_stages:         [900, 60, 900, 40]
+    workhorse_soft_vcpu:          [4, 4]
+    workhorse_hard_vcpu:          [16, 16]
+    workhorse_io_wait_per_stage:  [0.08, 0.08]
+
+    # E14 / BSIM-77: per-centroid time-window overrides.
+    # Gaps outside these windows use the centroid baseline (4 bursts/hr, weights [5,3,2]).
+    time_windows:
+      - start_time_s: 0          # 00:00 – 02:00: quiet overnight
+        end_time_s: 7200
+        burst_rate: 2.4          # 0.5x baseline
+        centroid_bin_weights: [2, 3, 1]   # 70% small overnight
+      - start_time_s: 7200      # 02:00 – 07:00: morning ramp
+        end_time_s: 25200
+        burst_rate: 6.8          # 1.5x baseline
+        centroid_bin_weights: [2, 1, 2]   # shift toward medium + large
+      - start_time_s: 25200          # 07:00 – 11:00: quiet overnight
+        end_time_s: 39600
+        burst_rate: 36.8          # 0.5x baseline
+        centroid_bin_weights: [1, 1, 1]   # 70% small overnight
+      - start_time_s: 39600      # 11:00 – 13:00: morning ramp
+        end_time_s: 46800
+        burst_rate: 28.0          # 1.5x baseline
+        centroid_bin_weights: [1, 3, 4]   # shift toward medium + large
+      - start_time_s: 46800      # 13:00 – 17:00: morning ramp
+        end_time_s: 61200
+        burst_rate: 42.0          # 1.5x baseline
+        centroid_bin_weights: [3, 1, 2]   # shift toward medium + large
+      - start_time_s: 61200          # 17:00 – 22:00: quiet overnight
+        end_time_s: 79200
+        burst_rate: 12.2          # 0.5x baseline
+        centroid_bin_weights: [1, 3, 2]   # 70% small overnight
+      - start_time_s: 79200      # 22:00 – 24:00: morning ramp
+        end_time_s: 86400
+        burst_rate: 2.4        # 1.5x baseline
+        centroid_bin_weights: [1, 2, 1]   # 70% small overnight
+  # ── wham: Hit-n-burn jobs, 2 size bins ─────────────────────────────────────
+  - id: wham
+    label: "Hit n Burn"
+    description: >
+      Short analytics jobs declared in three memory sizes (8/16/32 GB).
+      Arrival rate halves overnight then ramps above baseline at 02:00.
+      Size mix skews small overnight, shifts toward larger bins in the morning.
+
+    arrival_rate_per_hour: 12.0
+    io_wait_fraction: 0.20
+
+    # Burst sizing: 1 to 5 same-type jobs per deploy event
+    burst_size_min: 1
+    burst_size_max: 5
+
+    # E14 / BSIM-74: reduced-variance inter-arrival spacing.
+    # Use "approximate" for predictable test runs; "poisson" (default) for
+    # realistic burst clustering.
+    arrival_spacing: poisson
+
+    # E14 / BSIM-75: discrete size-bin model. Pareto-path fallback fields
+    # omitted -- every bin array below fully covers what they'd otherwise feed.
+    centroid_bin_weights:           [5, 4, 3]   # normalises to CDF [0.50, 0.80, 1.00]
+    bin_download_gb:                [96, 120, 144]
+    bin_upload_gb:                  [72, 90, 108]
+    # PLACEHOLDER (BSIM-145): download + upload. Replace with real peak disk need.
+    bin_workspace_gb:               [168, 210, 252]
+    bin_preprocess_duration_s:      [40, 50, 60]
+    bin_preloader_hard_limit_gb:    [92, 110, 126]       # K8S RAM limit for preload phase
+    bin_preloader_actual_gb:        [[52, 88], [78, 100], [84, 112]]  # uniform draw [lo, hi]
+    bin_steady_state_hard_limit_gb: [8, 10, 12]        # K8S RAM limit for workhorse phase
+    bin_steady_state_actual_gb:     [[4, 7.5], [6, 9.2], [8, 11.4]]
+    bin_workhorse_scale:            [1.0, 1.2, 1.4]  # small=half duration; large=2x nominal
+
+    # CPU: 2 parallel stages with distinct I/O profiles.
+    # E17 / BSIM-87: effective_vcpu is computed dynamically each stage by the
+    # cpu_boost solver and drives the stage timer — no extra config needed.
+    workhorse_cpu_stages:         [800, 30, 1200, 120, 800, 30]
+    workhorse_soft_vcpu:          [4, 8, 4]   # K8S CPU request (scheduler packs by this)
+    workhorse_hard_vcpu:          [24, 16, 24]   # burst ceiling = physical thread count per stage
+    workhorse_io_wait_per_stage:  [0.05, 0.10, 0.03]
+    compatible_tiers: 
+      - "4r92;8r92;8m92;16r92;16m92;16c92;8r126;16r126;16m126;8r162;16r162;16m162"
+      - "8r126;16r126;16m126;8r162;16r162;16m162"
+      - "8r126;16r126;16m126;8r162;16r162;16m162"
+
+    # E14 / BSIM-77: per-centroid time-window overrides.
+    # Gaps outside these windows use the centroid baseline (4 bursts/hr, weights [5,3,2]).
+    time_windows:
+      - start_time_s: 0          # 00:00 – 02:00: quiet overnight
+        end_time_s: 7200
+        burst_rate: 0.8          # 0.5x baseline
+        centroid_bin_weights: [1, 1, 1]   # 70% small overnight
+      - start_time_s: 7200      # 02:00 – 07:00: morning ramp
+        end_time_s: 25200
+        burst_rate: 18.4          # 1.5x baseline
+        centroid_bin_weights: [2, 2, 1]   # shift toward medium + large
+      - start_time_s: 25200          # 07:00 – 11:00: quiet overnight
+        end_time_s: 39600
+        burst_rate: 54.0          # 2.5x baseline
+        centroid_bin_weights: [3, 5, 2]   # 70% small overnight
+      - start_time_s: 39600      # 11:00 – 13:00: morning ramp
+        end_time_s: 46800
+        burst_rate: 38.0          # 1.5x baseline
+        centroid_bin_weights: [4, 3, 1]   # shift toward medium + large
+      - start_time_s: 46800      # 13:00 – 17:00: morning ramp
+        end_time_s: 61200
+        burst_rate: 48.8          # 1.5x baseline
+        centroid_bin_weights: [3, 5, 2]   # shift toward medium + large
+      - start_time_s: 61200          # 17:00 – 22:00: quiet overnight
+        end_time_s: 79200
+        burst_rate: 22.8          # 2.0x baseline
+        centroid_bin_weights: [5, 2, 1]   # 70% small overnight
+      - start_time_s: 79200      # 22:00 – 24:00: morning ramp
+        end_time_s: 86400
+        burst_rate: 1.2          # 1.5x baseline
+        centroid_bin_weights: [1, 1, 1]   # shift toward medium + large
+  # ── data: DataHeavy jobs, 5 size bins ──────────────────────────────────────
+  - id: data
+    label: "DataHeavy"
+    description: >
+      Short analytics jobs declared in three memory sizes (8/16/32 GB).
+      Arrival rate halves overnight then ramps above baseline at 02:00.
+      Size mix skews small overnight, shifts toward larger bins in the morning.
+
+    arrival_rate_per_hour: 14.0
+    io_wait_fraction: 0.20
+
+    # Burst sizing: 3 to 12 same-type jobs per deploy event
+    burst_size_min: 3
+    burst_size_max: 12
+
+    # E14 / BSIM-74: reduced-variance inter-arrival spacing.
+    # Use "approximate" for predictable test runs; "poisson" (default) for
+    # realistic burst clustering.
+    arrival_spacing: poisson
+
+    # E14 / BSIM-75: discrete size-bin model. Pareto-path fallback fields
+    # omitted -- every bin array below fully covers what they'd otherwise feed.
+    centroid_bin_weights:           [3, 3, 2]   # normalises to CDF [0.50, 0.80, 1.00]
+    bin_download_gb:                [128, 512, 512]
+    bin_upload_gb:                  [512, 128, 512]
+    # PLACEHOLDER (BSIM-145): download + upload. Replace with real peak disk need.
+    bin_workspace_gb:               [640, 640, 1024]
+    bin_preprocess_duration_s:      [10, 40, 40]
+    bin_preloader_hard_limit_gb:    [60, 88, 88]       # K8S RAM limit for preload phase
+    bin_preloader_actual_gb:        [[36, 58.2], [48,69.8], [60, 80.4]]  # uniform draw [lo, hi]
+    bin_steady_state_hard_limit_gb: [8, 10, 12]        # K8S RAM limit for workhorse phase
+    bin_steady_state_actual_gb:     [[4, 7.4], [5.6, 9.8], [5.8, 10.4]]
+    bin_workhorse_scale:            [1.0, 1.2, 1.2]  # small=half duration; large=2x nominal
+    compatible_tiers:
+    - "4r62;8r62;8m62;16r62;16m62;16c62;4r92;8r92;8m92;16r92;16m92;16c92;8r126;16r126;16m126;8r162;16r162;16m162"
+    - "4r92;8r92;8m92;16r92;16m92;16c92;8r126;16r126;16m126;8r162;16r162;16m162"
+    - "4r92;8r92;8m92;16r92;16m92;16c92;8r126;16r126;16m126;8r162;16r162;16m162"
+
+    # CPU: 2 parallel stages with distinct I/O profiles.
+    # E17 / BSIM-87: effective_vcpu is computed dynamically each stage by the
+    # cpu_boost solver and drives the stage timer — no extra config needed.
+    workhorse_cpu_stages:         [640, 60, 800, 120]
+    workhorse_soft_vcpu:          [4, 4]   # K8S CPU request (scheduler packs by this)
+    workhorse_hard_vcpu:          [16, 16]   # burst ceiling = physical thread count per stage
+    workhorse_io_wait_per_stage:  [0.08, 0.08]
+
+    time_windows:
+      - start_time_s: 0          # 00:00 – 02:00: quiet overnight
+        end_time_s: 7200
+        burst_rate: 3.4          # 0.5x baseline
+        centroid_bin_weights: [2, 3, 1]   # 70% small overnight
+      - start_time_s: 7200      # 02:00 – 07:00: morning ramp
+        end_time_s: 25200
+        burst_rate: 7.8          # 1.5x baseline
+        centroid_bin_weights: [3, 4, 2]   # shift toward medium + large
+      - start_time_s: 25200          # 07:00 – 11:00: quiet overnight
+        end_time_s: 39600
+        burst_rate: 36.0          # 0.5x baseline
+        centroid_bin_weights: [4, 5, 3]   # 70% small overnight
+      - start_time_s: 39600      # 11:00 – 13:00: morning ramp
+        end_time_s: 46800
+        burst_rate: 18.0          # 1.5x baseline
+        centroid_bin_weights: [2, 3, 5]   # shift toward medium + large
+      - start_time_s: 46800      # 13:00 – 17:00: morning ramp
+        end_time_s: 61200
+        burst_rate: 36.0          # 1.5x baseline
+        centroid_bin_weights: [4, 5, 3]   # shift toward medium + large
+      - start_time_s: 61200          # 17:00 – 22:00: quiet overnight
+        end_time_s: 79200
+        burst_rate: 8.0          # 0.5x baseline
+        centroid_bin_weights: [1, 2, 3]   # 70% small overnight
+      - start_time_s: 79200      # 22:00 – 24:00: morning ramp
+        end_time_s: 86400
+        burst_rate: 3.4          # 1.5x baseline
+        centroid_bin_weights: [2, 3, 1]   # shift toward medium + large

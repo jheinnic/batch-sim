@@ -71,6 +71,13 @@ def run_one(
     separate argument that could disagree with the config.
     """
     scheduler_type = cfg.scheduler_type
+    if cfg.storage is not None:
+        undeclared = sorted({e.centroid_id for e in event_list.events if e.workspace_gb is None})
+        if undeclared:
+            raise ValueError(
+                "scheduler config has a storage block, so every centroid must declare "
+                f"workspace_gb or bin_workspace_gb (BSIM-145); missing: {', '.join(undeclared)}"
+            )
     metrics = MetricsCollector(); rng = random.Random(seed)
     if (scheduler_type == SchedulerType.BATCH):
         from batch_sim.scheduler.batch_scheduler import BatchScheduler

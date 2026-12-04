@@ -111,7 +111,8 @@ def _sample_job_bin_mode(
     resolved_tiers = parse_tier_set(raw) if raw else []
     return JobSpec(centroid_id=centroid.id, profile=profile,
                    soft_cpu=soft_cpu, hard_cpu=hard_cpu,
-                   compatible_tiers=resolved_tiers, bin_idx=bin_idx)
+                   compatible_tiers=resolved_tiers, bin_idx=bin_idx,
+                   workspace_gb=_get(centroid.bin_workspace_gb, centroid.workspace_gb))
 
 
 def sample_job(
@@ -182,8 +183,16 @@ def sample_job(
     else:
         hard_cpu = soft_cpu   # no burst: Batch behaviour
 
+    # BSIM-145: scale declared workspace with this job's input size (no extra draw,
+    # so the random stream is unchanged). Upload is perturbed independently, so
+    # floor at the larger transfer to keep the schema's hard constraint per job.
+    workspace = (max(centroid.workspace_gb * (download_gb / centroid.download_gb),
+                     download_gb, upload_gb)
+                 if centroid.workspace_gb is not None else None)
+
     ct = centroid.compatible_tiers
     resolved_tiers = parse_tier_set(ct) if isinstance(ct, str) else []
     return JobSpec(centroid_id=centroid.id, profile=profile,
                    soft_cpu=soft_cpu, hard_cpu=hard_cpu,
-                   compatible_tiers=resolved_tiers)
+                   compatible_tiers=resolved_tiers,
+                   workspace_gb=workspace)
