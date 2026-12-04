@@ -34,13 +34,15 @@ centroids:
     # E14 / BSIM-74: reduced-variance inter-arrival spacing.
     # Use "approximate" for predictable test runs; "poisson" (default) for
     # realistic burst clustering.
-    arrival_spacing: poisson
+    arrival_spacing: approximate
 
     # E14 / BSIM-75: discrete size-bin model.
     # centroid_bin_weights present → sampler uses bin path, not Pareto path.
     centroid_bin_weights:           [2, 3, 5, 3, 1]   # normalises to CDF [0.50, 0.80, 1.00]
     bin_download_gb:                [8, 8, 64, 512, 512]
     bin_upload_gb:                  [8, 512, 64, 8, 512]
+    # PLACEHOLDER (BSIM-145): download + upload. Replace with real peak disk need.
+    bin_workspace_gb:               [16, 520, 128, 520, 1024]
     bin_preprocess_duration_s:      [10, 10, 20, 40, 40]
     bin_preloader_hard_limit_gb:    [12, 24, 32, 32, 62]       # K8S RAM limit for preload phase
     bin_preloader_actual_gb:        [[6, 12], [14, 24], [22, 30], [24, 32], [48, 60]]  # uniform draw [lo, hi]
@@ -51,7 +53,7 @@ centroids:
     # CPU: 2 parallel stages with distinct I/O profiles.
     # E17 / BSIM-87: effective_vcpu is computed dynamically each stage by the
     # cpu_boost solver and drives the stage timer — no extra config needed.
-    workhorse_cpu_stages:         [90, 30, 90, 30]
+    workhorse_cpu_stages:         [300, 15, 240, 36]
     workhorse_soft_vcpu:          [2, 2]   # K8S CPU request (scheduler packs by this)
     workhorse_hard_vcpu:          [12, 12]   # burst ceiling = physical thread count per stage
     workhorse_io_wait_per_stage:  [0.08, 0.08]

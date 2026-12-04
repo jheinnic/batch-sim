@@ -23,7 +23,7 @@
 | BSIM-E21 | Per-Scheduler Config Schemas | BSIM-109 – BSIM-112, BSIM-114 – BSIM-115, BSIM-123 |
 | BSIM-E22 | Retire Advantage-Ratio Experiments | BSIM-116 – BSIM-117 |
 | BSIM-E23 | Declarative Experiment Orchestration | BSIM-118 – BSIM-121 |
-| BSIM-E24 | Scheduler-Managed Job-Provisioned Storage Volumes | BSIM-126 – BSIM-130 |
+| BSIM-E24 | Scheduler-Managed Job-Provisioned Storage Volumes | BSIM-126 – BSIM-130, BSIM-145 |
 | BSIM-E25 | Host-Owned Node Behavior & Unified Job Lifecycle | BSIM-131 – BSIM-135, BSIM-143 |
 | BSIM-E26 | Provisioning Efficiency & Memory-Profile Fidelity | BSIM-136 – BSIM-138 |
 
@@ -66,6 +66,7 @@ history.
 - [BSIM-98 — Batch scheduler overflow provisioning](bsim_98_batch_overflow_provisioning.md) (reconstructed; E5)
 - [BSIM-99 — Node timeline chart fixes](bsim_99_timeline_chart_fixes.md) (reconstructed; E15)
 - [BSIM-125 — Download-slot throttle for K8S+](bsim_125_download_slot_throttle.md) (reconstructed; E20; retired by BSIM-143)
+- BSIM-145: see [BSIM-E24](epic_E24_scheduler_managed_storage_volumes.md)
 - BSIM-131 – BSIM-135, BSIM-143: see [BSIM-E25](epic_E25_host_owned_node_behavior.md)
 - BSIM-136 – BSIM-138: see [BSIM-E26](epic_E26_provisioning_efficiency_memory_profile.md)
 - [BSIM-139 — Jira ledger reconciliation](bsim_139_jira_ledger_reconciliation.md)

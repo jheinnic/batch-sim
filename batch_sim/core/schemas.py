@@ -172,6 +172,16 @@ class CentroidConfig(BaseModel):
         default=None,
         description="Required unless bin_upload_gb is set (same pattern as download_gb).",
     )
+    workspace_gb: PositiveFloat | None = Field(
+        default=None,
+        description=(
+            "BSIM-145: peak disk workspace in GB a job needs. Required, here or as "
+            "bin_workspace_gb, when the paired scheduler config has a storage block. "
+            "Must be at least max(download, upload); below download + upload warns. "
+            "On the Pareto path it scales with the job's download size multiplier, "
+            "never dropping below the job's larger transfer."
+        ),
+    )
 
     # BSIM-74: inter-arrival draw strategy
     arrival_spacing: Literal["poisson", "approximate"] = Field(
@@ -195,6 +205,14 @@ class CentroidConfig(BaseModel):
     )
     bin_upload_gb: list[PositiveFloat] | None = Field(
         default=None, description="Upload size in GB per bin."
+    )
+    bin_workspace_gb: list[PositiveFloat] | None = Field(
+        default=None,
+        description=(
+            "BSIM-145: peak disk workspace in GB per bin. Independent of RAM. Must be at "
+            "least max(download, upload); below download + upload warns. Falls back "
+            "to workspace_gb when absent."
+        ),
     )
     bin_preprocess_duration_s: list[PositiveFloat] | None = Field(
         default=None, description="Preprocess wall-clock duration in seconds per bin."
@@ -339,6 +357,7 @@ class CentroidConfig(BaseModel):
             bin_arrays = {
                 "bin_download_gb": self.bin_download_gb,
                 "bin_upload_gb": self.bin_upload_gb,
+                "bin_workspace_gb": self.bin_workspace_gb,
                 "bin_preprocess_duration_s": self.bin_preprocess_duration_s,
                 "bin_preloader_hard_limit_gb": self.bin_preloader_hard_limit_gb,
                 "bin_preloader_actual_gb": self.bin_preloader_actual_gb,
@@ -422,6 +441,40 @@ class CentroidConfig(BaseModel):
                             f"but centroid has {n_bins} bins"
                         )
 
+        return self
+
+    @model_validator(mode="after")
+    def _validate_workspace(self) -> "CentroidConfig":
+        """BSIM-145: workspace must hold the larger transfer, and should hold both.
+        Checked per bin, using the same fallbacks the sampler applies."""
+        n_bins = len(self.centroid_bin_weights or []) or 1
+
+        def per_bin(arr, scalar):
+            if self.centroid_bin_weights is not None and arr is not None:
+                return arr
+            return [scalar] * n_bins
+
+        rows = zip(per_bin(self.bin_workspace_gb, self.workspace_gb),
+                   per_bin(self.bin_download_gb, self.download_gb),
+                   per_bin(self.bin_upload_gb, self.upload_gb))
+        for i, (workspace, download, upload) in enumerate(rows):
+            if workspace is None or download is None or upload is None:
+                continue
+            where = f"centroid '{self.id}'"
+            if self.centroid_bin_weights is not None:
+                where += f" bin {i}"
+            sizes = f"download {download:g} GB, upload {upload:g} GB"
+            if workspace < max(download, upload):
+                raise ValueError(
+                    f"{where}: workspace {workspace:g} GB must be at least the larger "
+                    f"transfer ({sizes})"
+                )
+            if workspace < download + upload:
+                warnings.warn(
+                    f"{where}: workspace {workspace:g} GB is less than download + "
+                    f"upload ({sizes})",
+                    UserWarning, stacklevel=2,
+                )
         return self
 
 

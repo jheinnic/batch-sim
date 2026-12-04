@@ -2,6 +2,7 @@
 
 **Type:** Task | **Priority:** Highest | **Status:** To Do
 **Epic:** BSIM-E25 (host-owned node behavior)
+**Depends on:** BSIM-145 (storage sizing must be fixed before baselines are taken)
 
 **Description:**
 BSIM-E25 deliberately changes behavior: overload is detected on every RAM transition

@@ -14,8 +14,13 @@ EBS_GP3_PRICE_PER_GB_HOUR: float = 0.0001096
 
 
 def workspace_gb(job: "JobSpec") -> float:
-    """Return the thin-LV workspace size for a job based on its preprocess peak RAM."""
-    return job.profile.preprocess_peak_ram_gb
+    """Return the job's declared disk workspace (BSIM-145)."""
+    if job.workspace_gb is None:
+        raise ValueError(
+            f"centroid '{job.centroid_id}': storage modelling requires workspace_gb "
+            "or bin_workspace_gb to be declared"
+        )
+    return job.workspace_gb
 
 
 class InstanceRegistry:

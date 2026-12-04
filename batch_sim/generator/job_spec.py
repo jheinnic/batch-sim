@@ -63,6 +63,9 @@ class JobSpec:
     compatible_tiers: list[str] = field(default_factory=list)
     bin_idx: int | None = None    # BSIM-100: bin selected at generation; None for Pareto (non-bin) jobs
     is_cancelled: bool = False  # set by OverloadHandler when another job's check evicts this one
+    # BSIM-145: declared disk workspace; sizes storage volumes.
+    # None = the centroid declared none (valid only without storage modelling).
+    workspace_gb: float | None = None
 
     def fresh_copy(self) -> "JobSpec":
         import copy

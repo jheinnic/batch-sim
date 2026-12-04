@@ -10,6 +10,9 @@ returning their blocks to the pool.  Pool *capacity* (physical backing) is
 monotonically non-decreasing within a node's lifetime; pool *commitment* (sum of
 active thin LV sizes) fluctuates with job lifecycle.
 
+> Superseded by [BSIM-145](bsim_145_declared_disk_workspace.md): workspace is now declared,
+> not derived from RAM. The original design text is kept below.
+
 The workspace size for each job is derived from `preprocess_peak_ram_gb` — the same
 discrete centroid bins that drive memory-tier routing — requiring no new schema fields.
 

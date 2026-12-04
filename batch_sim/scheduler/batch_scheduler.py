@@ -160,7 +160,7 @@ class BatchScheduler:
     def _place_job(self, env, entry):
         job = entry.job; p = job.profile
         _vcpu = getattr(job, "soft_cpu", 0) or p.workhorse_declared_vcpu
-        ws = workspace_gb(job)
+        ws = workspace_gb(job) if self.cfg.storage else 0.0
         best = self._best_fit_node(p.peak_ram_gb, _vcpu, ws, job.job_id)
         if best is None: return False
         self._reserved = {k: v for k, v in self._reserved.items() if v != job.job_id}
